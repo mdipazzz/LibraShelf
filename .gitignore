@@ -1,0 +1,20 @@
+# Compilación y herramientas
+build/
+.gradle/
+.kotlin/
+.idea/
+out/
+local.properties
+
+# Datos y registros locales
+.nightly/
+build_log.txt
+*.log
+*.db
+*.hprof
+
+# Claves y datos personales (por si acaso)
+*.key
+*.pem
+.env
+secrets*

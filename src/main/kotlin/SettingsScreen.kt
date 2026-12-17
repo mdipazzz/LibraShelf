@@ -1,0 +1,657 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+/** Ajustes de apariencia y comportamiento compartidos (se guardan en Prefs). */
+object UiSettings {
+    /** Desenfoque (dp) del banner de la pantalla de HowLongToBeat. */
+    var heroBlur by mutableFloatStateOf(Prefs.double("heroBlur", 6.0).toFloat())
+    fun saveBlur() { Prefs.put("heroBlur", heroBlur.toDouble()) }
+
+    /** La interfaz toma el color de la portada/hero del juego seleccionado. */
+    private var coverState by mutableStateOf(Prefs.bool("coverColors", true))
+    var coverColors: Boolean
+        get() = coverState
+        set(v) { coverState = v; Prefs.put("coverColors", v) }
+
+    private var barState by mutableStateOf(Prefs.bool("floatingBar", true))
+    var floatingBar: Boolean
+        get() = barState
+        set(v) { barState = v; Prefs.put("floatingBar", v) }
+
+    private var linksState by mutableStateOf(Prefs.bool("storeLinks", true))
+    var storeLinks: Boolean
+        get() = linksState
+        set(v) { linksState = v; Prefs.put("storeLinks", v) }
+
+    /** Intensidad del color de la paleta (0.05 apagado … 0.30 vivo). */
+    private var variantS by mutableStateOf(runCatching { ColorVariant.valueOf(Prefs.str("colorVariant", "tonalSpot")) }.getOrDefault(ColorVariant.tonalSpot).let { if (it == ColorVariant.auto) ColorVariant.tonalSpot else it })
+    var variant: ColorVariant get() = variantS; set(v) { variantS = v; Prefs.put("colorVariant", v.name) }
+}
+
+private enum class Section(val label: String, val icon: ImageVector, val blurb: String, val integ: Boolean, val group: String, val brand: String? = null) {
+    appearance("Apariencia", Icons.Rounded.Palette, "Colores y detalles visuales", false, "Interfaz"),
+    library("Biblioteca", Icons.Rounded.GridView, "Vista, detalle y carpetas de juegos", false, "Interfaz"),
+    storage("Datos", Icons.Rounded.Storage, "Copias de seguridad y almacenamiento", false, "Sistema"),
+    gamepad("Mandos", Icons.Rounded.Gamepad, "Prueba de botones, sticks y gatillos", false, "Sistema"),
+    updates("Actualizaciones", Icons.Rounded.SystemUpdate, "Buscar y instalar nuevas versiones", false, "Sistema"),
+    // Cuenta y bibliotecas (tiendas de las que importas tus juegos).
+    steam("Steam", Icons.Rounded.ManageAccounts, "Cuenta, inicio de sesión y sincronización", false, "Cuenta", "steam"),
+    epic("Epic Games", Icons.Rounded.SportsEsports, "Importar juegos instalados de Epic", false, "Cuenta", "epicgames"),
+    gog("GOG", Icons.Rounded.SportsEsports, "Importar juegos instalados de GOG Galaxy", false, "Cuenta", "gogdotcom"),
+    msstore("Microsoft Store", Icons.Rounded.Store, "Importar juegos de la Store y Xbox", false, "Cuenta"),
+    ubisoft("Ubisoft Connect", Icons.Rounded.SportsEsports, "Importar juegos instalados de Ubisoft", false, "Cuenta"),
+    ea("EA App", Icons.Rounded.SportsEsports, "Importar juegos instalados de EA", false, "Cuenta"),
+    // Integraciones, agrupadas por lo que hacen.
+    emulation("Emuladores", Icons.Rounded.VideogameAsset, "RetroArch y otros emuladores, ROMs", true, "Juegos"),
+    artwork("SteamGridDB", Icons.Rounded.Image, "Portadas, banners, logos e iconos", true, "Contenido"),
+    igdb("IGDB", Icons.Rounded.LibraryBooks, "Metadatos de los juegos", true, "Contenido", "igdb"),
+    retroachievements("RetroAchievements", Icons.Rounded.EmojiEvents, "Logros de tus juegos emulados", true, "Logros"),
+    newgrounds("Newgrounds", Icons.Rounded.Public, "Medallas de juegos de Newgrounds", true, "Logros"),
+    discord("Discord", Icons.Rounded.Forum, "Rich Presence mientras juegas", true, "Social", "discord"),
+}
+
+@Composable
+fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val pool = Section.entries.filter { it.integ == integrations }
+    var section by remember(integrations) { mutableStateOf(pool.first()) }
+    var query by remember(integrations) { mutableStateOf("") }
+    val shown = pool.filter { query.isBlank() || it.label.contains(query, true) || it.blurb.contains(query, true) }
+    val noRipple = remember { MutableInteractionSource() }
+    // Velo oscuro + panel flotante, como un diálogo grande.
+    Box(
+        modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f))
+            .clickable(interactionSource = noRipple, indication = null, onClick = onBack),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            color = cs.surfaceContainer, shape = RoundedCornerShape(36.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 28.dp).widthIn(max = 1180.dp)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
+        ) {
+            Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // Navegación
+                Column(Modifier.width(320.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextField(
+                        value = query, onValueChange = { query = it }, singleLine = true,
+                        placeholder = { Text(if (integrations) "Buscar integraciones" else "Buscar ajustes") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                        shape = CircleShape,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = cs.surfaceContainerHigh, unfocusedContainerColor = cs.surfaceContainerHigh,
+                            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        shown.groupBy { it.group }.forEach { (group, items) ->
+                            Text(group, style = MaterialTheme.typography.labelLarge, color = cs.primary,
+                                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
+                            items.forEachIndexed { i, s ->
+                                val sel = s == section
+                                val shape = RoundedCornerShape(
+                                    topStart = if (i == 0) 24.dp else 8.dp, topEnd = if (i == 0) 24.dp else 8.dp,
+                                    bottomStart = if (i == items.lastIndex) 24.dp else 8.dp, bottomEnd = if (i == items.lastIndex) 24.dp else 8.dp,
+                                )
+                                Row(
+                                    Modifier.fillMaxWidth().clip(shape)
+                                        .background(if (sel) cs.secondaryContainer else cs.surfaceContainerHigh)
+                                        .clickable { section = s }.padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    val tint = if (sel) cs.onSecondaryContainer else cs.onSurfaceVariant
+                                    if (s.brand != null) Icon(androidx.compose.ui.res.painterResource("icons/${s.brand}.svg"), null, Modifier.size(24.dp), tint = tint)
+                                    else Icon(s.icon, null, tint = tint)
+                                    Column {
+                                        Text(s.label, style = MaterialTheme.typography.titleMedium, color = if (sel) cs.onSecondaryContainer else cs.onSurface)
+                                        Text(s.blurb, style = MaterialTheme.typography.bodyMedium, color = if (sel) cs.onSecondaryContainer else cs.onSurfaceVariant, maxLines = 2)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Contenido
+                Surface(color = cs.surface, shape = RoundedCornerShape(28.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(section.label, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                            IconButton(onClick = onBack) { Icon(Icons.Rounded.Close, "Cerrar") }
+                        }
+                        AnimatedContent(
+                            section, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "settings",
+                            modifier = Modifier.fillMaxSize(),
+                        ) { s ->
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
+                              SegmentedColumn(Modifier.fillMaxWidth()) {
+                                when (s) {
+                                    Section.appearance -> AppearanceSection()
+                                    Section.library -> LibrarySection(lib)
+                                    Section.steam -> AccountsSection(lib)
+                                    Section.epic -> LauncherImport(lib, GameSource.epic, "Epic Games Store", "Lee los juegos instalados de Epic en este equipo")
+                                    Section.gog -> LauncherImport(lib, GameSource.gog, "GOG Galaxy", "Lee los juegos instalados de GOG desde el registro de Windows")
+                                    Section.msstore -> LauncherImport(lib, GameSource.msstore, "Microsoft Store / Xbox", "Detecta juegos de la Store (puede tardar unos segundos)")
+                                    Section.ubisoft -> StoreImportSection(lib, "ubisoft", "Ubisoft Connect", "Lee los juegos instalados de Ubisoft Connect desde el registro de Windows")
+                                    Section.ea -> StoreImportSection(lib, "ea", "EA App", "Lee los juegos instalados de EA App desde el registro de Windows")
+                                    Section.artwork -> ArtworkSection(lib)
+                                    Section.igdb -> ContentSection()
+                                    Section.retroachievements -> RetroAchievementsSection(lib)
+                                    Section.newgrounds -> NewgroundsSection(lib)
+                                    Section.discord -> DiscordSettings(lib)
+                                    Section.emulation -> EmulationSection(lib)
+                                    Section.storage -> DataSection(lib)
+                                    Section.gamepad -> GamepadSection()
+                                    Section.updates -> UpdatesSection()
+                                }
+                              }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── Piezas reutilizables ──────────────────────────────────────────────
+
+@Composable
+fun SettingsLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.segBreak().padding(start = 8.dp, top = 12.dp, bottom = 2.dp))
+}
+
+@Composable
+fun SettingsTile(title: String, subtitle: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}, below: (@Composable () -> Unit)? = null) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        color = cs.surfaceContainerHigh, shape = RoundedCornerShape(6.dp),
+        modifier = Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it },
+    ) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                }
+                trailing()
+            }
+            below?.invoke()
+        }
+    }
+}
+
+/** Interruptor principal de una página: fila grande que se tiñe con el color primario al activarse. */
+@Composable
+fun HeroSwitchTile(title: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val bg by androidx.compose.animation.animateColorAsState(if (value) cs.primaryContainer else cs.surfaceContainerHigh)
+    Surface(color = bg, shape = RoundedCornerShape(28.dp), onClick = { onChange(!value) }, modifier = Modifier.segBreak().fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 28.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, color = if (value) cs.onPrimaryContainer else cs.onSurface, modifier = Modifier.weight(1f))
+            Switch(value, onChange)
+        }
+    }
+}
+
+@Composable
+fun SwitchTile(title: String, subtitle: String, value: Boolean, onChange: (Boolean) -> Unit) =
+    SettingsTile(title, subtitle, onClick = { onChange(!value) }, trailing = { Switch(value, onChange) })
+
+@Composable
+fun <T> ChoiceTile(title: String, subtitle: String, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) =
+    SettingsTile(title, subtitle, below = {
+        Spacer(Modifier.height(10.dp))
+        ConnectedButtonGroup(options, selected, label, onSelect)
+    })
+
+@Composable
+fun SliderTile(title: String, subtitle: String, value: Float, range: ClosedFloatingPointRange<Float>, valueText: String,
+               onChange: (Float) -> Unit, onDone: () -> Unit) =
+    SettingsTile(title, subtitle, trailing = { Text(valueText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }, below = {
+        Slider(value, onChange, valueRange = range, onValueChangeFinished = onDone)
+    })
+
+// ── Secciones ─────────────────────────────────────────────────────────
+
+@Composable
+private fun AppearanceSection() {
+    SettingsLabel("Idioma")
+    SettingsTile("Idioma de la interfaz", "Español o inglés. Se aplica al instante.", below = {
+        Spacer(Modifier.height(10.dp))
+        ConnectedButtonGroup(listOf(false, true), Lang.english, { if (it) "English" else "Español" }, { Lang.english = it })
+    })
+    SettingsLabel("Tema")
+    SwitchTile("Colores de las portadas", "Usar los colores de la portada o hero del juego seleccionado",
+        UiSettings.coverColors) { UiSettings.coverColors = it }
+    var varOpen by remember { mutableStateOf(false) }
+    SettingsTile("Variante", UiSettings.variant.desc, trailing = {
+        Box {
+            FilledTonalButton(onClick = { varOpen = true }) { Text(UiSettings.variant.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+            SelectMenu(varOpen, { varOpen = false }, ColorVariant.entries.filter { it != ColorVariant.auto }.map { it to it.label }, UiSettings.variant, { UiSettings.variant = it; varOpen = false })
+        }
+    })
+    SwitchTile("Barra flotante", "Accesos rápidos abajo: añadir, descargas y juego aleatorio",
+        UiSettings.floatingBar) { UiSettings.floatingBar = it }
+    SettingsLabel("Ventana")
+    SwitchTile("Icono en la bandeja del sistema", "Abrir LibraShelf, lanzar tus últimos juegos y salir desde la bandeja",
+        TraySettings.enabled) { TraySettings.enabled = it }
+    if (TraySettings.enabled) SwitchTile("Cerrar a la bandeja", "La X oculta la ventana en vez de cerrar la app; los juegos se siguen contando",
+        TraySettings.closeToTray) { TraySettings.closeToTray = it }
+    SettingsLabel("Pantallas")
+    var bgOpen by remember { mutableStateOf(false) }
+    SettingsTile("Fondo de las pantallas", "Fondo de HowLongToBeat, logros y otras pantallas de un juego",
+        trailing = {
+            Box {
+                FilledTonalButton(onClick = { bgOpen = true }) { Text(Backdrop.mode.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                SelectMenu(bgOpen, { bgOpen = false }, BackdropMode.entries.map { it to it.label }, Backdrop.mode, { Backdrop.mode = it; bgOpen = false })
+            }
+        })
+}
+
+@Composable
+private fun LibrarySection(lib: Library) {
+    SettingsLabel("Vista")
+    ChoiceTile(
+        "Vista de la biblioteca",
+        if (lib.gridView) "Cuadrícula de portadas; al tocar una se abre su detalle" else "Lista agrupada a la izquierda y detalle a la derecha",
+        listOf(false, true), lib.gridView, { if (it) "Cuadrícula" else "Lista expandida" }, { lib.gridView = it },
+    )
+    SwitchTile("Enlaces de la tienda", "Página de la tienda, comunidad, guías y soporte en el detalle del juego",
+        UiSettings.storeLinks) { UiSettings.storeLinks = it }
+
+    ScanFoldersSettings(lib)
+
+    SettingsLabel("Mantenimiento")
+    var dupOpen by remember { mutableStateOf(false) }
+    val dupCount = Duplicates.find(lib.games).size
+    SettingsTile(
+        "Juegos duplicados", if (dupCount == 0) "No se encontró ninguno" else "$dupCount juegos aparecen más de una vez (por ejemplo en Steam y Epic)",
+        onClick = { dupOpen = true }, trailing = { Icon(Icons.Rounded.ChevronRight, null) },
+    )
+    if (dupOpen) DuplicatesDialog(lib) { dupOpen = false }
+    SettingsTile("Asistente inicial", "Repetir la configuración de bienvenida", onClick = { Setup.open = true }, trailing = { Icon(Icons.Rounded.ChevronRight, null) })
+}
+
+// ── Cuentas ───────────────────────────────────────────────────────────
+
+/** Campo de texto que guarda al escribir; `secret` oculta el contenido (claves). */
+@Composable
+fun PrefField(label: String, initial: String, icon: ImageVector, secret: Boolean = false, hint: String? = null, onChange: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var value by remember { mutableStateOf(initial) }
+    var visible by remember { mutableStateOf(!secret) }
+    OutlinedTextField(
+        value = value, onValueChange = { value = it; onChange(it) }, singleLine = true,
+        label = { Text(label) }, placeholder = hint?.let { { Text(it) } },
+        leadingIcon = { Icon(icon, null, tint = cs.onSurfaceVariant) },
+        trailingIcon = if (secret) { { IconButton(onClick = { visible = !visible }) {
+            Icon(if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Mostrar u ocultar") } } } else null,
+        visualTransformation = if (visible) androidx.compose.ui.text.input.VisualTransformation.None
+        else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+        shape = RoundedCornerShape(14.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedContainerColor = cs.surfaceContainerHighest, focusedContainerColor = cs.surfaceContainerHighest,
+            unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent, focusedBorderColor = cs.primary,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun AccountsSection(lib: Library) {
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+    var ok by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var local by remember { mutableStateOf("") }
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tick) { local = SteamAccount.localInfo() }
+
+    SettingsLabel("Cuenta de Steam")
+    var idTick by remember { mutableIntStateOf(0) }
+    val signedIn = SteamAccount.id.isNotBlank()
+    SettingsTile(
+        if (signedIn) "Sesión iniciada" else "Sin sesión iniciada",
+        if (signedIn) "SteamID ${SteamAccount.id}" else "Inicia sesión en la página oficial de Steam (LibraShelf no ve tu contraseña)",
+        trailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (signedIn) {
+                    FilledTonalButton(enabled = !busy, onClick = {
+                        busy = true; status = null
+                        scope.launch {
+                            SteamAccount.test().onSuccess { ok = true; status = "Conectado como $it" }.onFailure { ok = false; status = it.message }
+                            busy = false; tick++
+                        }
+                    }) { Icon(Icons.Rounded.WifiTethering, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (busy) "Probando…" else "Probar") }
+                    FilledTonalButton(onClick = { SteamAccount.id = ""; status = null; idTick++ }) {
+                        Icon(Icons.Rounded.Logout, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Cerrar sesión")
+                    }
+                } else {
+                    Button(enabled = !busy, onClick = {
+                        busy = true; status = "Se abrió Steam en tu navegador. Inicia sesión allí."; ok = true
+                        scope.launch {
+                            SteamAccount.signIn().onSuccess { id ->
+                                ok = true; status = "Sesión iniciada (SteamID $id)."; idTick++
+                                SteamAccount.test().onSuccess { n -> status = "Conectado como $n" }
+                            }.onFailure { ok = false; status = it.message }
+                            busy = false; tick++
+                        }
+                    }) { Icon(Icons.Rounded.Login, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (busy) "Esperando…" else "Iniciar sesión") }
+                }
+            }
+        },
+        below = {
+            status?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = if (ok) cs.primary else cs.error)
+            }
+        },
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        key(idTick) { PrefField("O pega tu perfil (URL, nombre o SteamID64)", SteamAccount.id, Icons.Rounded.Person) { SteamAccount.id = it } }
+        PrefField("Carpeta de Steam (opcional)", SteamAccount.path, Icons.Rounded.Folder, hint = "C:\\Program Files (x86)\\Steam") { SteamAccount.path = it; tick++ }
+        PrefField("Steam Web API key (opcional)", SteamAccount.apiKey, Icons.Rounded.Key, secret = true) { SteamAccount.apiKey = it }
+    }
+    var syncing by remember { mutableStateOf(false) }
+    var syncMsg by remember { mutableStateOf<String?>(null) }
+    SettingsTile(
+        "Sincronizar con Steam", "Importa tus juegos instalados y tuyos, con horas y datos de la tienda",
+        trailing = {
+            Button(enabled = !syncing, onClick = {
+                syncing = true; syncMsg = "Iniciando…"
+                scope.launch {
+                    syncMsg = runCatching { lib.syncSteam { syncMsg = it } }.getOrElse { "Error: ${it.message}" }
+                    syncing = false
+                }
+            }) { Icon(Icons.Rounded.Sync, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (syncing) "Sincronizando…" else "Sincronizar") }
+        },
+        below = { syncMsg?.let { Spacer(Modifier.height(8.dp)); Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) } },
+    )
+    Text(
+        local, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.segBreak().padding(horizontal = 8.dp),
+    )
+    Text(
+        "Si tu perfil es privado o Steam falla, LibraShelf usa tu API key (steamcommunity.com/dev/apikey) y los archivos de Steam de este equipo. " +
+            "Para que se lean tus logros y juegos, el perfil y los detalles de juego deben estar públicos en Steam.",
+        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.segBreak().padding(horizontal = 8.dp),
+    )
+
+}
+
+@Composable
+private fun ArtworkSection(lib: Library) {
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var testMsg by remember { mutableStateOf<String?>(null) }
+    var testOk by remember { mutableStateOf(true) }
+    var testBusy by remember { mutableStateOf(false) }
+    val hasKey = Sgdb.apiKey.isNotBlank()
+
+    SettingsLabel("Cuenta")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PrefField("SteamGridDB API key", Sgdb.apiKey, Icons.Rounded.Key, secret = true) { Sgdb.apiKey = it }
+    }
+    SettingsTile(
+        "Probar clave", "Se obtiene en steamgriddb.com → Preferences → API",
+        trailing = {
+            FilledTonalButton(enabled = hasKey && !testBusy, onClick = {
+                testBusy = true; testMsg = null
+                scope.launch {
+                    Sgdb.test().onSuccess { testOk = true; testMsg = it }.onFailure { testOk = false; testMsg = it.message }
+                    testBusy = false
+                }
+            }) { Icon(Icons.Rounded.WifiTethering, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (testBusy) "Probando…" else "Probar") }
+        },
+        below = { testMsg?.let { Spacer(Modifier.height(8.dp)); Text(it, style = MaterialTheme.typography.bodyMedium, color = if (testOk) cs.primary else cs.error) } },
+    )
+
+    SettingsLabel("Opciones")
+    SwitchTile("Buscar por nombre", "Si el juego no se encuentra por su ID de Steam, busca por nombre", SgdbPrefs.nameFallback) { SgdbPrefs.nameFallback = it }
+    SwitchTile("Reemplazar siempre las imágenes propias", "Al rehacer todo, sustituye también las que elegiste tú o pusiste a mano", SgdbPrefs.replaceCustom) { SgdbPrefs.replaceCustom = it }
+    SwitchTile("Mostrar contenido para adultos", "Incluye imágenes marcadas como NSFW en los resultados", SgdbPrefs.nsfw) { SgdbPrefs.nsfw = it }
+    SettingsTile("Qué descargar", "Tipos de imagen que se bajan en la descarga masiva", below = {
+        Spacer(Modifier.height(10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ArtKind.entries.forEach { k ->
+                val on = k in SgdbPrefs.kinds
+                FilterChip(selected = on, onClick = { SgdbPrefs.kinds = if (on) SgdbPrefs.kinds - k else SgdbPrefs.kinds + k }, label = { Text(k.label) })
+            }
+        }
+    })
+
+    SettingsLabel("Descarga masiva")
+    SettingsTile(
+        "Descargar artwork faltante", "Completa lo que le falta a cada juego con la imagen mejor valorada",
+        trailing = { Button(enabled = hasKey && !lib.artworkBusy, onClick = { scope.launch { lib.fetchAllArtwork(onlyMissing = true) } }) {
+            Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Descargar") } },
+    )
+    SettingsTile(
+        "Rehacer todo", "Vuelve a elegir la imagen de todos los juegos",
+        trailing = { FilledTonalButton(enabled = hasKey && !lib.artworkBusy, onClick = { scope.launch { lib.fetchAllArtwork(onlyMissing = false) } }) {
+            Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Rehacer") } },
+        below = {
+            if (lib.artworkBusy) { Spacer(Modifier.height(12.dp)); LinearWavyProgressIndicator(progress = { lib.artworkProgress }, modifier = Modifier.fillMaxWidth()) }
+            if (lib.artworkStatus.isNotEmpty()) { Spacer(Modifier.height(8.dp)); Text(lib.artworkStatus, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
+        },
+    )
+}
+
+@Composable
+private fun ContentSection() {
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    SettingsLabel("IGDB (opcional)")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PrefField("Client ID", Prefs.str("igdb_client_id"), Icons.Rounded.Badge) { Prefs.put("igdb_client_id", it.trim()) }
+        PrefField("Client Secret", Prefs.str("igdb_client_secret"), Icons.Rounded.Key, secret = true) { Prefs.put("igdb_client_secret", it.trim()) }
+    }
+    var igdbMsg by remember { mutableStateOf<String?>(null) }
+    var igdbOk by remember { mutableStateOf(true) }
+    var igdbBusy by remember { mutableStateOf(false) }
+    SettingsTile(
+        "Probar IGDB", "Las claves se piden en dev.twitch.tv. Se usan en el editor con \"Buscar en IGDB\".",
+        trailing = {
+            FilledTonalButton(enabled = !igdbBusy, onClick = {
+                igdbBusy = true; igdbMsg = null
+                scope.launch {
+                    Igdb.test().onSuccess { igdbOk = true; igdbMsg = it }.onFailure { igdbOk = false; igdbMsg = it.message }
+                    igdbBusy = false
+                }
+            }) { Icon(Icons.Rounded.WifiTethering, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (igdbBusy) "Probando…" else "Probar") }
+        },
+        below = { igdbMsg?.let { Spacer(Modifier.height(8.dp)); Text(it, style = MaterialTheme.typography.bodyMedium, color = if (igdbOk) cs.primary else cs.error) } },
+    )
+}
+
+@Composable
+fun LauncherImport(lib: Library, src: GameSource, title: String, sub: String) {
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var autoOn by remember { mutableStateOf(Prefs.bool("import_on_start_${src.name}", false)) }
+    var confirmRemove by remember { mutableStateOf(false) }
+    val mine = lib.games.filter { it.source == src }
+    val hours = mine.sumOf { it.playSeconds } / 3600
+
+    SettingsLabel("Estado")
+    SettingsTile(
+        "${mine.size} juegos en tu biblioteca", if (mine.isEmpty()) "Aún no has importado nada de ${src.label}" else "$hours h jugadas en total",
+    )
+
+    SettingsLabel("Importar")
+    SettingsTile(title, sub, trailing = {
+        FilledTonalButton(enabled = !busy, onClick = {
+            busy = true; msg = "Buscando juegos de ${src.label}…"
+            scope.launch {
+                msg = runCatching { lib.importLauncher(src) }.getOrElse { "Error: ${it.message}" }
+                busy = false
+            }
+        }) { Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (busy) "Buscando…" else "Importar") }
+    }, below = { msg?.let { Spacer(Modifier.height(8.dp)); Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.primary) } })
+    SwitchTile("Importar al iniciar", "Busca juegos nuevos de ${src.label} cada vez que abres LibraShelf", autoOn) {
+        autoOn = it; Prefs.put("import_on_start_${src.name}", it)
+    }
+
+    SettingsLabel("Mantenimiento")
+    SettingsTile(
+        "Quitar juegos de ${src.label}", "Los saca de la biblioteca; no borra nada del disco ni de tu cuenta",
+        trailing = {
+            if (!confirmRemove) FilledTonalButton(enabled = mine.isNotEmpty(), onClick = { confirmRemove = true }) { Text("Quitar") }
+            else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { confirmRemove = false }) { Text("Cancelar") }
+                Button(colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError), onClick = {
+                    mine.forEach { lib.remove(it.id) }; confirmRemove = false; msg = "Se quitaron ${mine.size} juegos."
+                }) { Text("Confirmar") }
+            }
+        },
+    )
+    Text(
+        "Se detectan los juegos instalados en este equipo. Si instalas o desinstalas algo, vuelve a importar para actualizar la lista.",
+        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.segBreak().padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+/** Ubisoft Connect y EA App: se detectan por el registro de Windows; misma página que Epic, GOG y la Store. */
+@Composable
+private fun StoreImportSection(lib: Library, which: String, title: String, sub: String) {
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val label = if (which == "ubisoft") "Ubisoft Connect" else "EA App"
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var autoOn by remember { mutableStateOf(Prefs.bool("import_on_start_$which", false)) }
+    var confirmRemove by remember { mutableStateOf(false) }
+    val known = StoreImporters.known(which)
+    val mine = lib.games.filter { it.exePath?.lowercase() in known }
+    val hours = mine.sumOf { it.playSeconds } / 3600
+
+    SettingsLabel("Estado")
+    SettingsTile("${mine.size} juegos en tu biblioteca", if (mine.isEmpty()) "Aún no has importado nada de $label" else "$hours h jugadas en total")
+
+    SettingsLabel("Importar")
+    SettingsTile(title, sub, trailing = {
+        FilledTonalButton(enabled = !busy, onClick = {
+            busy = true; msg = "Buscando juegos de $label…"
+            scope.launch { msg = runCatching { StoreImporters.import(lib, which) }.getOrElse { "Error: ${it.message}" }; busy = false }
+        }) { Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (busy) "Buscando…" else "Importar") }
+    }, below = { msg?.let { Spacer(Modifier.height(8.dp)); Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.primary) } })
+    SwitchTile("Importar al iniciar", "Busca juegos nuevos de $label cada vez que abres LibraShelf", autoOn) {
+        autoOn = it; Prefs.put("import_on_start_$which", it)
+    }
+
+    SettingsLabel("Mantenimiento")
+    SettingsTile(
+        "Quitar juegos de $label", "Los saca de la biblioteca; no borra nada del disco ni de tu cuenta",
+        trailing = {
+            if (!confirmRemove) FilledTonalButton(enabled = mine.isNotEmpty(), onClick = { confirmRemove = true }) { Text("Quitar") }
+            else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { confirmRemove = false }) { Text("Cancelar") }
+                Button(colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError), onClick = {
+                    mine.forEach { lib.remove(it.id) }; confirmRemove = false; msg = "Se quitaron ${mine.size} juegos."
+                }) { Text("Confirmar") }
+            }
+        },
+    )
+    Text(
+        "Se detectan los juegos instalados en este equipo. Si instalas o desinstalas algo, vuelve a importar para actualizar la lista.",
+        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.segBreak().padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+// ── Actualizaciones ───────────────────────────────────────────────────
+
+@Composable
+private fun UpdatesSection() {
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val rel = Updater.available
+    var auto by remember { mutableStateOf(Prefs.bool("auto_update", true)) }
+    var notify by remember { mutableStateOf(Prefs.bool("update_notify", true)) }
+    val busy = Updater.checking || Updater.progress != null
+
+    // Tarjeta principal: estado de un vistazo y la acción que toca.
+    Surface(color = if (rel != null) cs.tertiaryContainer else cs.primaryContainer, shape = RoundedCornerShape(32.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(24.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(64.dp).clip(ExpressiveShapes.Cookie9).background(if (rel != null) cs.tertiary else cs.primary), contentAlignment = Alignment.Center) {
+                    Icon(if (rel != null) Icons.Rounded.Download else Icons.Rounded.CheckCircle, null, Modifier.size(32.dp), tint = if (rel != null) cs.onTertiary else cs.onPrimary)
+                }
+                Spacer(Modifier.width(18.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (rel != null) "Hay una versión nueva" else "LibraShelf ${Updater.CURRENT}", style = MaterialTheme.typography.headlineSmall,
+                        color = if (rel != null) cs.onTertiaryContainer else cs.onPrimaryContainer)
+                    Text(
+                        when {
+                            Updater.progress != null -> "Descargando…"
+                            Updater.checking -> "Buscando…"
+                            rel != null -> "${Updater.CURRENT}  →  ${rel.version}"
+                            Updater.status.isNotBlank() -> Updater.status
+                            else -> "Pulsa «Buscar ahora» para comprobarlo"
+                        },
+                        style = MaterialTheme.typography.bodyMedium, color = (if (rel != null) cs.onTertiaryContainer else cs.onPrimaryContainer).copy(alpha = 0.8f),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                if (rel != null) Button(enabled = !busy, onClick = { scope.launch { Updater.install(rel) } },
+                    colors = ButtonDefaults.buttonColors(containerColor = cs.tertiary, contentColor = cs.onTertiary)) { Text("Instalar") }
+                else FilledTonalButton(enabled = !busy, onClick = { scope.launch { Updater.check(true) } }) {
+                    if (Updater.checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp)); Text("Buscar ahora")
+                }
+            }
+            Updater.progress?.let { Spacer(Modifier.height(16.dp)); LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
+            if (rel != null && rel.notes.isNotBlank()) {
+                Spacer(Modifier.height(16.dp))
+                Text("Novedades", style = MaterialTheme.typography.labelLarge, color = cs.onTertiaryContainer)
+                Text(rel.notes.take(600), style = MaterialTheme.typography.bodyMedium, color = cs.onTertiaryContainer.copy(alpha = 0.85f))
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        listOf("Versión instalada" to Updater.CURRENT, "Última comprobación" to Updater.lastCheck.ifBlank { "Nunca" }).forEach { (label, value) ->
+            Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(24.dp), modifier = Modifier.weight(1f)) {
+                Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                    Text(value, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                }
+            }
+        }
+    }
+    SettingsLabel("Preferencias")
+    SwitchTile("Buscar al abrir la app", "Comprueba si hay una versión nueva cada vez que inicias LibraShelf", auto) { auto = it; Prefs.put("auto_update", it) }
+    SwitchTile("Avisarme de versiones nuevas", "Muestra un aviso cuando hay algo que instalar", notify) { notify = it; Prefs.put("update_notify", it) }
+    SwitchTile("Canal de pruebas (nightly)", "Versiones automáticas tras cada cambio; pueden fallar", Updater.nightly) {
+        Updater.nightly = it; Prefs.put("update_nightly", it); Updater.available = null
+    }
+}

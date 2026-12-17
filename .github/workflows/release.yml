@@ -1,0 +1,124 @@
+name: Release
+
+# AUTOMÁTICO: cada vez que subes cambios a main, espera CALMA_MIN minutos sin nuevos cambios y publica una versión
+#             NIGHTLY (pre-release, p. ej. 3.6.8-nightly.12). Solo la ven quienes activen "versiones nightly".
+# MANUAL:     Actions → Release → Run workflow: eliges parche / menor / mayor (o escribes la versión, p. ej. 4.0.0)
+#             y se publica una versión ESTABLE (p. ej. 3.6.7), la que reciben todos los usuarios.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      subir:
+        description: "Qué subir respecto a la última estable (3.6.6 → parche 3.6.7 · menor 3.7.0 · mayor 4.0.0)"
+        type: choice
+        options: [parche, menor, mayor]
+        default: parche
+      version:
+        description: "O escribe la versión exacta (opcional, sustituye a la opción de arriba). Ej: 4.0.0"
+        type: string
+        required: false
+      notas:
+        description: "Notas de la versión (opcional; se añaden a la lista automática de cambios)"
+        type: string
+        required: false
+
+env:
+  CALMA_MIN: 60        # minutos sin cambios antes de publicar una nightly
+  NIGHTLY_GUARDAR: 5   # cuántas nightly se conservan (las más viejas se borran)
+
+permissions:
+  contents: write
+
+jobs:
+  calma:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: librashelf-calma
+      cancel-in-progress: true      # un cambio nuevo cancela la espera anterior y la reinicia
+    steps:
+      - name: Esperar sin nuevos cambios
+        run: sleep $(( CALMA_MIN * 60 ))
+
+  construir:
+    needs: calma
+    if: ${{ always() && (needs.calma.result == 'success' || needs.calma.result == 'skipped') }}
+    runs-on: windows-2022
+    concurrency:
+      group: librashelf-build
+      cancel-in-progress: false     # un build en marcha nunca se corta a medias
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+
+      - name: Calcular versión
+        id: v
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IN_SUBIR: ${{ inputs.subir }}
+          IN_VERSION: ${{ inputs.version }}
+        run: |
+          $tag = gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name 2>$null
+          if ($LASTEXITCODE -ne 0 -or -not $tag) { $tag = "v1.0.0" }   # aún no hay ninguna estable
+          $m = [regex]::Match($tag, '(\d+)\.(\d+)\.(\d+)')
+          $maj = [int]$m.Groups[1].Value; $min = [int]$m.Groups[2].Value; $pat = [int]$m.Groups[3].Value
+          if ("${{ github.event_name }}" -eq "push") {
+            $next = "$maj.$min.$($pat + 1)"
+            $ver = "$next-nightly.$env:GITHUB_RUN_NUMBER"; $pkg = $next; $pre = "true"
+          } else {
+            if ($env:IN_VERSION) { $ver = $env:IN_VERSION.Trim().TrimStart('v') }
+            elseif ($env:IN_SUBIR -eq "mayor") { $ver = "$($maj + 1).0.0" }
+            elseif ($env:IN_SUBIR -eq "menor") { $ver = "$maj.$($min + 1).0" }
+            else { $ver = "$maj.$min.$($pat + 1)" }
+            $pkg = $ver; $pre = "false"
+          }
+          Write-Host "Última estable: $tag  →  esta versión: $ver (instalador $pkg, pre-release: $pre)"
+          "ver=$ver" >> $env:GITHUB_OUTPUT
+          "pkg=$pkg" >> $env:GITHUB_OUTPUT
+          "pre=$pre" >> $env:GITHUB_OUTPUT
+          Set-Content -Path src/main/kotlin/BuildInfo.kt -Encoding UTF8 -Value "object BuildInfo { const val VERSION = `"$ver`" }"
+
+      - name: WiX (necesario para el instalador)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset -y --no-progress
+            "C:\Program Files (x86)\WiX Toolset v3.14\bin" >> $env:GITHUB_PATH
+          }
+
+      - name: Construir instalador
+        run: gradle packageExe "-PappVersion=${{ steps.v.outputs.pkg }}" --no-daemon
+
+      - name: Publicar release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IN_NOTAS: ${{ inputs.notas }}
+        run: |
+          $exe = (Get-ChildItem build/compose/binaries/main/exe -Filter *.exe | Select-Object -First 1).FullName
+          $args = @("release", "create", "v${{ steps.v.outputs.ver }}", $exe, "--title", "LibraShelf ${{ steps.v.outputs.ver }}", "--generate-notes", "--target", "${{ github.sha }}")
+          if ($env:IN_NOTAS) { $args += @("--notes", $env:IN_NOTAS) }
+          if ("${{ steps.v.outputs.pre }}" -eq "true") { $args += @("--prerelease", "--latest=false") } else { $args += "--latest" }
+          gh @args
+
+      - name: Borrar nightly antiguas
+        if: steps.v.outputs.pre == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $old = gh release list --limit 100 --json tagName,isPrerelease,createdAt | ConvertFrom-Json |
+            Where-Object { $_.isPrerelease } | Sort-Object createdAt -Descending | Select-Object -Skip ([int]$env:NIGHTLY_GUARDAR)
+          foreach ($r in $old) { gh release delete $r.tagName --cleanup-tag -y }
