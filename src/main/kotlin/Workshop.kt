@@ -275,7 +275,11 @@ private fun WsPage(w: WsItem, appName: String, appId: Long, onClose: () -> Unit,
     val coverSeed = rememberImage(w.thumb, 600).value?.seed
     LaunchedEffect(coverSeed) { ModTheme.seed = coverSeed }
     DisposableEffect(Unit) { onDispose { ModTheme.seed = null } }
-    val subscribe = { runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI("steam://url/CommunityFilePage/${w.id}")) } }
+    // Abre la página del elemento dentro del cliente de Steam (protocolo steam://), sin pasar por el navegador. Solo si Steam no está instalado se usa la web.
+    val subscribe = {
+        val ok = runCatching { ProcessBuilder("cmd", "/c", "start", "", "steam://url/CommunityFilePage/${w.id}").start(); true }.getOrDefault(false)
+        if (!ok) runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI("https://steamcommunity.com/sharedfiles/filedetails/?id=${w.id}")) }
+    }
     Surface(color = cs.surface, shape = RoundedCornerShape(28.dp), modifier = modifier) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
