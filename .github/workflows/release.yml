@@ -78,12 +78,13 @@ jobs:
             $next = "$maj.$min.$($pat + 1)"
             $ver = "$next-nightly.$env:GITHUB_RUN_NUMBER"; $pkg = $next; $pre = "true"
           } else {
-            if ($env:IN_VERSION) { $ver = $env:IN_VERSION.Trim().TrimStart('v') }
+            if ($env:IN_VERSION) { $ver = ($env:IN_VERSION.Trim() -replace '^[vV]?\.?', '') }
             elseif ($env:IN_SUBIR -eq "mayor") { $ver = "$($maj + 1).0.0" }
             elseif ($env:IN_SUBIR -eq "menor") { $ver = "$maj.$($min + 1).0" }
             else { $ver = "$maj.$min.$($pat + 1)" }
             $pkg = $ver; $pre = "false"
           }
+          if ($ver -notmatch '^\d+\.\d+\.\d+(-nightly\.\d+)?$') { Write-Host "::error::Versión no válida: '$ver'. Escribe solo números, por ejemplo 1.0.0"; exit 1 }
           Write-Host "Última estable: $tag  →  esta versión: $ver (instalador $pkg, pre-release: $pre)"
           "ver=$ver" >> $env:GITHUB_OUTPUT
           "pkg=$pkg" >> $env:GITHUB_OUTPUT
