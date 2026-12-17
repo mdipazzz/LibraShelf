@@ -98,8 +98,16 @@ jobs:
             "C:\Program Files (x86)\WiX Toolset v3.14\bin" >> $env:GITHUB_PATH
           }
 
-      - name: Construir instalador
-        run: gradle packageExe "-PappVersion=${{ steps.v.outputs.pkg }}" --no-daemon
+      - name: Construir instalador y versión portátil
+        run: gradle packageExe createDistributable "-PappVersion=${{ steps.v.outputs.pkg }}" --no-daemon
+
+      - name: Comprimir versión portátil (.zip)
+        shell: pwsh
+        run: |
+          $app = Get-ChildItem build/compose/binaries/main/app -Directory | Select-Object -First 1
+          $zip = "LibraShelf-${{ steps.v.outputs.ver }}-windows-portable.zip"
+          Compress-Archive -Path $app.FullName -DestinationPath $zip -CompressionLevel Optimal
+          Write-Host "Creado $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB)"
 
       - name: Publicar release
         shell: pwsh
@@ -108,7 +116,8 @@ jobs:
           IN_NOTAS: ${{ inputs.notas }}
         run: |
           $exe = (Get-ChildItem build/compose/binaries/main/exe -Filter *.exe | Select-Object -First 1).FullName
-          $args = @("release", "create", "v${{ steps.v.outputs.ver }}", $exe, "--title", "LibraShelf ${{ steps.v.outputs.ver }}", "--generate-notes", "--target", "${{ github.sha }}")
+          $zip = (Get-ChildItem -Filter "LibraShelf-*-windows-portable.zip" | Select-Object -First 1).FullName
+          $args = @("release", "create", "v${{ steps.v.outputs.ver }}", $exe, $zip, "--title", "LibraShelf ${{ steps.v.outputs.ver }}", "--generate-notes", "--target", "${{ github.sha }}")
           if ($env:IN_NOTAS) { $args += @("--notes", $env:IN_NOTAS) }
           if ("${{ steps.v.outputs.pre }}" -eq "true") { $args += @("--prerelease", "--latest=false") } else { $args += "--latest" }
           gh @args
