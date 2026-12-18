@@ -152,14 +152,16 @@ object Discord {
             "icon" -> listOf(g.iconPath, g.coverPath)
             else -> emptyList()
         }.filterNotNull().filter { it.isNotBlank() }
+        // Dirección pública: la propia (http) o la de origen que guardó Metadatos automáticos junto al archivo (así no hace falta subir nada).
         val remote = candidates.firstOrNull { it.startsWith("http", ignoreCase = true) }
+            ?: candidates.firstNotNullOfOrNull { c -> runCatching { java.io.File("$c.url").takeIf { it.exists() }?.readText()?.trim() }.getOrNull()?.takeIf { it.startsWith("https://") && !it.substringBefore('?').endsWith(".ico", true) } }
         val local = candidates.firstOrNull { !it.startsWith("http", ignoreCase = true) && java.io.File(it).exists() && DiscordImages.usable(it) }
         val image = when {
             mode == "none" -> ""
             steam != null && mode == "cover" && local == null && remote == null -> "https://cdn.cloudflare.steamstatic.com/steam/apps/$steam/library_600x900.jpg"
             steam != null && mode == "icon" && local == null && remote == null -> "https://cdn.cloudflare.steamstatic.com/steam/apps/$steam/capsule_184x69.jpg"
-            local != null && steam == null -> DiscordImages.urlFor(local) ?: ""
             remote != null -> remote
+            local != null && steam == null -> DiscordImages.urlFor(local) ?: ""
             local != null -> DiscordImages.urlFor(local) ?: ""
             steam != null -> if (mode == "cover") "https://cdn.cloudflare.steamstatic.com/steam/apps/$steam/library_600x900.jpg"
                 else "https://cdn.cloudflare.steamstatic.com/steam/apps/$steam/capsule_184x69.jpg"

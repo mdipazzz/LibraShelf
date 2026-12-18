@@ -58,7 +58,11 @@ object Metadata {
     private fun download(url: String, dest: File): String? = runCatching {
         dest.parentFile.mkdirs()
         val r = http.send(HttpRequest.newBuilder(URI(url)).timeout(java.time.Duration.ofSeconds(60)).GET().build(), HttpResponse.BodyHandlers.ofFile(dest.toPath()))
-        if (r.statusCode() in 200..299) dest.absolutePath else { dest.delete(); null }
+        if (r.statusCode() in 200..299) {
+            // Se recuerda la dirección original: Discord puede cargarla directamente sin subir la imagen a ningún servidor.
+            runCatching { File(dest.absolutePath + ".url").writeText(url) }
+            dest.absolutePath
+        } else { dest.delete(); null }
     }.getOrNull()
 
     private fun imgFile(g: Game, kind: String, url: String): File {
