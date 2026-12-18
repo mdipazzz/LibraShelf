@@ -72,6 +72,7 @@ jobs:
         run: |
           $tag = gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name 2>$null
           if ($LASTEXITCODE -ne 0 -or -not $tag) { $tag = "v1.0.0" }   # aún no hay ninguna estable
+          $global:LASTEXITCODE = 0   # el 404 de arriba (sin releases) no debe contar como error del paso
           $m = [regex]::Match($tag, '(\d+)\.(\d+)\.(\d+)')
           $maj = [int]$m.Groups[1].Value; $min = [int]$m.Groups[2].Value; $pat = [int]$m.Groups[3].Value
           if ("${{ github.event_name }}" -eq "push") {
@@ -90,6 +91,7 @@ jobs:
           "pkg=$pkg" >> $env:GITHUB_OUTPUT
           "pre=$pre" >> $env:GITHUB_OUTPUT
           Set-Content -Path src/main/kotlin/BuildInfo.kt -Encoding UTF8 -Value "object BuildInfo { const val VERSION = `"$ver`" }"
+          exit 0
 
       - name: WiX (necesario para el instalador)
         shell: pwsh
