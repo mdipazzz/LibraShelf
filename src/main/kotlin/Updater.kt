@@ -41,6 +41,10 @@ object Updater {
     private val client: HttpClient by lazy { HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build() }
 
     /** Compara versiones tipo 3.6.7 y 3.6.8-nightly.12. A igual número, la estable gana a la nightly. */
+    /** Ruta del LibraShelf.exe en ejecución si la app está instalada (no al lanzarla con Gradle); null en otro caso. */
+    fun installedExe(): String? = runCatching { ProcessHandle.current().info().command().orElse(null) }.getOrNull()
+        ?.takeIf { it.endsWith("LibraShelf.exe", true) }
+
     fun isNewer(a: String, b: String): Boolean {
         fun core(v: String) = v.trim().removePrefix("v").removePrefix("V").substringBefore('-').split('.').mapNotNull { it.toIntOrNull() }
         fun pre(v: String): Int = v.trim().substringAfter('-', "").let { if (it.isEmpty()) Int.MAX_VALUE else Regex("\\d+").findAll(it).lastOrNull()?.value?.toIntOrNull() ?: 0 }
@@ -74,7 +78,9 @@ object Updater {
             var pick: JSONObject? = null
             if (assets != null) for (i in 0 until assets.length()) {
                 val a = assets.getJSONObject(i); val n = a.optString("name").lowercase()
-                if (n.endsWith(".exe") || n.endsWith(".msi")) { if (pick == null || n.endsWith(".exe")) pick = a }
+                // Si la app está instalada se prefiere el .msi (actualiza con barra de progreso, sin asistente); si no, el .exe.
+                if (n.endsWith(".msi")) { if (installedExe() != null || pick == null) pick = a }
+                else if (n.endsWith(".exe") && (pick == null || (installedExe() == null && !pick.optString("name").lowercase().endsWith(".exe")))) pick = a
             }
             if (!isNewer(tag, CURRENT)) { available = null; if (manual) status = "Ya tienes la última versión ($CURRENT)."; return@withContext }
             if (pick == null) { if (manual) status = "Hay una versión nueva ($tag) pero sin instalador adjunto."; return@withContext }
@@ -99,8 +105,14 @@ object Updater {
                 while (true) { val n = inp.read(buf); if (n < 0) break; o.write(buf, 0, n); done += n; progress = (done.toFloat() / total).coerceIn(0f, 1f) }
             } }
             status = "Abriendo el instalador…"
-            val cmd = if (out.name.endsWith(".msi", true)) listOf("msiexec", "/i", out.absolutePath) else listOf("cmd", "/c", "start", "", out.absolutePath)
-            ProcessBuilder(cmd).start()
+            if (out.name.endsWith(".msi", true)) {
+                // Actualización casi silenciosa: espera a que la app se cierre, instala con barra de progreso (sin preguntas) y vuelve a abrirla.
+                val bat = File(System.getProperty("java.io.tmpdir"), "LibraShelf-update.bat")
+                val exe = installedExe()
+                bat.writeText("@echo off\r\ntimeout /t 3 /nobreak >nul\r\nmsiexec /i \"${out.absolutePath}\" /passive /norestart\r\n" +
+                    (if (exe != null) "start \"\" \"$exe\"\r\n" else ""))
+                ProcessBuilder("cmd", "/c", "start", "", "/min", bat.absolutePath).start()
+            } else ProcessBuilder("cmd", "/c", "start", "", out.absolutePath).start()
             kotlinx.coroutines.delay(800)
             AppActions.close()
             // La ventana puede ocultarse a la bandeja al cerrar: se sale del todo para que el instalador pueda reemplazar archivos.

@@ -102,7 +102,7 @@ jobs:
           }
 
       - name: Construir instalador y versión portátil
-        run: gradle packageExe createDistributable "-PappVersion=${{ steps.v.outputs.pkg }}" --no-daemon
+        run: gradle packageExe packageMsi createDistributable "-PappVersion=${{ steps.v.outputs.pkg }}" --no-daemon
 
       - name: Comprimir versión portátil (.zip)
         shell: pwsh
@@ -119,8 +119,9 @@ jobs:
           IN_NOTAS: ${{ inputs.notas }}
         run: |
           $exe = (Get-ChildItem build/compose/binaries/main/exe -Filter *.exe | Select-Object -First 1).FullName
+          $msi = (Get-ChildItem build/compose/binaries/main/msi -Filter *.msi | Select-Object -First 1).FullName
           $zip = (Get-ChildItem -Filter "LibraShelf-*-windows-portable.zip" | Select-Object -First 1).FullName
-          $args = @("release", "create", "v${{ steps.v.outputs.ver }}", $exe, $zip, "--title", "LibraShelf ${{ steps.v.outputs.ver }}", "--generate-notes", "--target", "${{ github.sha }}")
+          $args = @("release", "create", "v${{ steps.v.outputs.ver }}", $exe, $msi, $zip, "--title", "LibraShelf ${{ steps.v.outputs.ver }}", "--generate-notes", "--target", "${{ github.sha }}")
           if ($env:IN_NOTAS) { $args += @("--notes", $env:IN_NOTAS) }
           if ("${{ steps.v.outputs.pre }}" -eq "true") { $args += @("--prerelease", "--latest=false") } else { $args += "--latest" }
           gh @args
