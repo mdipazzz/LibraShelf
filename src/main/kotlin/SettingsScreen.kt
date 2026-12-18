@@ -414,11 +414,11 @@ private fun ArtworkSection(lib: Library) {
     var testMsg by remember { mutableStateOf<String?>(null) }
     var testOk by remember { mutableStateOf(true) }
     var testBusy by remember { mutableStateOf(false) }
-    val hasKey = Sgdb.apiKey.isNotBlank()
+    val hasKey = Metadata.sgdbKey.isNotBlank()
 
     SettingsLabel("Cuenta")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PrefField("SteamGridDB API key", Sgdb.apiKey, Icons.Rounded.Key, secret = true) { Sgdb.apiKey = it }
+        PrefField("SteamGridDB API key", Metadata.sgdbKey, Icons.Rounded.Key, secret = true) { Metadata.sgdbKey = it }
     }
     SettingsTile(
         "Probar clave", "Se obtiene en steamgriddb.com → Preferences → API",
@@ -625,7 +625,7 @@ private fun UpdatesSection() {
                 if (rel != null) Button(enabled = !busy, onClick = { scope.launch { Updater.install(rel) } },
                     colors = ButtonDefaults.buttonColors(containerColor = cs.tertiary, contentColor = cs.onTertiary)) { Text("Instalar") }
                 else FilledTonalButton(enabled = !busy, onClick = { scope.launch { Updater.check(true) } }) {
-                    if (Updater.checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                    if (Updater.checking) LoadingShapes(22.dp) else Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp)); Text("Buscar ahora")
                 }
             }

@@ -212,7 +212,7 @@ fun WorkshopScreen(lib: Library, modifier: Modifier = Modifier) {
                             }
                         }
                         when {
-                            loading && rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                            loading && rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingShapes(64.dp) }
                             error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(error!!, color = cs.error) }
                             rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Este juego no tiene elementos en el Workshop (o no hay resultados).", color = cs.onSurfaceVariant) }
                             else -> LazyVerticalGrid(

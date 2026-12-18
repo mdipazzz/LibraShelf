@@ -160,7 +160,7 @@ fun GameImage(
         val l = img
         when {
             l != null -> Image(l.image, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            src != null && spinner -> LoadingIndicator(Modifier.size(40.dp))
+            src != null && spinner -> LoadingShapes(40.dp)
             else -> Text(
                 name.take(1).uppercase(),
                 style = MaterialTheme.typography.titleLarge,

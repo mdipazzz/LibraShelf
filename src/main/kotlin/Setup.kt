@@ -208,11 +208,11 @@ private fun StepOptions() {
 @Composable
 private fun StepImages() {
     StepTitle("Imágenes e información", "Opcional: con estas claves la app descarga portadas, logos y descripciones sola. Puedes dejarlo en blanco y ponerlo luego.")
-    var sgdb by remember { mutableStateOf(Prefs.str("sgdb_key")) }
+    var sgdb by remember { mutableStateOf(Metadata.sgdbKey) }
     var igdbId by remember { mutableStateOf(Prefs.str("igdb_client_id")) }
     var igdbSecret by remember { mutableStateOf(Prefs.str("igdb_client_secret")) }
     val shape = RoundedCornerShape(16.dp)
-    OutlinedTextField(sgdb, { sgdb = it; Prefs.put("sgdb_key", it.trim()); Sgdb.apiKey = it.trim() }, singleLine = true, shape = shape,
+    OutlinedTextField(sgdb, { sgdb = it; Metadata.sgdbKey = it }, singleLine = true, shape = shape,
         label = { Text("Clave de SteamGridDB") }, supportingText = { Text("steamgriddb.com → tu perfil → Preferencias → API") }, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(igdbId, { igdbId = it; Prefs.put("igdb_client_id", it.trim()) }, singleLine = true, shape = shape,
         label = { Text("IGDB Client ID") }, modifier = Modifier.fillMaxWidth())

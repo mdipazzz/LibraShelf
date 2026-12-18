@@ -28,7 +28,11 @@ object Metadata {
     var running by mutableStateOf(false)
     private val http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(java.time.Duration.ofSeconds(15)).build()
 
-    var sgdbKey: String get() = Prefs.str("sgdb_key"); set(v) { Prefs.put("sgdb_key", v.trim()) }
+    /** Una sola clave de SteamGridDB para toda la app: se guarda en ambos sitios y se lee de cualquiera de los dos. */
+    var sgdbKey: String
+        get() = Prefs.str("sgdb_key").ifBlank { Sgdb.apiKey }
+        set(v) { Prefs.put("sgdb_key", v.trim()); Sgdb.apiKey = v.trim() }
+    fun syncSgdbKey() { val k = sgdbKey; if (k.isNotBlank() && Sgdb.apiKey != k) Sgdb.apiKey = k }
     var igdbId: String get() = Prefs.str("igdb_client_id"); set(v) { Prefs.put("igdb_client_id", v.trim()) }
     var igdbSecret: String get() = Prefs.str("igdb_client_secret"); set(v) { Prefs.put("igdb_client_secret", v.trim()) }
 
@@ -168,7 +172,7 @@ fun MetadataDialog(lib: Library, onClose: () -> Unit) {
                 }
                 if (Metadata.status.isNotBlank()) Text(Metadata.status, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 Button(onClick = { save(); scope.launch { Metadata.fillAll(lib, overwrite) } }, enabled = !Metadata.running, modifier = Modifier.align(Alignment.End)) {
-                    if (Metadata.running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp))
+                    if (Metadata.running) LoadingShapes(22.dp) else Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp)); Text("Completar biblioteca")
                 }
             }

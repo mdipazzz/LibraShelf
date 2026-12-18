@@ -185,7 +185,7 @@ fun DownloadsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modif
                             when (d.state) {
                                 "downloading", "queued" -> IconButton(onClick = { ModDownloads.cancel(d) }) { Icon(Icons.Rounded.Close, "Cancelar") }
                                 "done" -> {
-                                    if (d.installing) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                                    if (d.installing) LoadingShapes(24.dp)
                                     else if (d.installed) FilledTonalButton(onClick = { ModInstaller.uninstall(d) }) { Text("Desinstalar") }
                                     else Button(onClick = {
                                         if (!ModInstaller.ready(d)) {

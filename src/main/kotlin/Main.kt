@@ -142,6 +142,7 @@ fun main() = application {
         // Ventana sin marco: tamaño mínimo y límites de maximizado (que no tape la barra de tareas).
         LaunchedEffect(Unit) {
             window.minimumSize = java.awt.Dimension(900, 600)
+            runCatching { Metadata.syncSgdbKey() }   // una sola clave de SteamGridDB (la de Ajustes y la de los metadatos)
             runCatching { window.maximizedBounds = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
         }
         Box(Modifier.fillMaxSize()) {

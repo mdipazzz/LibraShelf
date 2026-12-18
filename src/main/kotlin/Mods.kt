@@ -216,7 +216,8 @@ fun ModsScreen(lib: Library, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     var game by remember {
-        mutableStateOf(Prefs.str("mods_game_id").toLongOrNull()?.let { GbGame(it, Prefs.str("mods_game_name"), null) })
+        mutableStateOf(Prefs.str("mods_game_id").toLongOrNull()?.let { GbGame(it, Prefs.str("mods_game_name"), null) }
+            ?: GbGame(8694L, "Friday Night Funkin'", null))   // por defecto, Friday Night Funkin'
     }
     var gameQuery by remember { mutableStateOf("") }
     var gameResults by remember { mutableStateOf<List<GbGame>>(emptyList()) }
@@ -384,7 +385,7 @@ fun ModsScreen(lib: Library, modifier: Modifier = Modifier) {
                     if (gridMode) IconButton(onClick = { modQuery = ""; cat = null; showAll = false }) { Icon(Icons.Rounded.Close, "Volver a secciones") }
                 }
                 when {
-                    loading && (if (gridMode) mods.isEmpty() else overview.isEmpty()) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    loading && (if (gridMode) mods.isEmpty() else overview.isEmpty()) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingShapes(64.dp) }
                     error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(error!!, color = cs.error) }
                     !gridMode -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         SORTS.forEach { (label, key) ->

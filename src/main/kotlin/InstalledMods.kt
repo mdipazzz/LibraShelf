@@ -109,7 +109,7 @@ fun InstalledModsScreen(game: Game, onBack: () -> Unit, modifier: Modifier = Mod
                                 ) {
                                     Text(if (m.disabled) "Desactivado" else "Activo", style = MaterialTheme.typography.titleSmall,
                                         color = if (m.disabled) cs.onSurfaceVariant else cs.onPrimaryContainer, modifier = Modifier.weight(1f))
-                                    if (busy == m.key) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                                    if (busy == m.key) LoadingShapes(24.dp)
                                     else Switch(!m.disabled, { on ->
                                         busy = m.key
                                         scope.launch { withContext(Dispatchers.IO) { ModInstaller.setEnabled(m.key, on) }; busy = null; tick++ }

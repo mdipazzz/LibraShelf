@@ -438,7 +438,7 @@ object DiscordImages {
         }.getOrDefault(mutableMapOf())
     }
     private val busy = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private val failed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val failed = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
     var status by mutableStateOf("")
 
@@ -451,13 +451,14 @@ object DiscordImages {
         val f = java.io.File(path).takeIf { it.exists() } ?: return null
         val k = key(f)
         synchronized(urls) { urls[k] }?.let { return it }
-        if (k in busy || k in failed) return null
+        if (k in busy) return null
+        failed[k]?.let { if (System.currentTimeMillis() - it < 600_000) return null else failed.remove(k) }   // tras un fallo se reintenta a los 10 min
         busy += k
         status = "Subiendo imagen a catbox.moe…"
         scope.launch {
             val u = upload(f)
             busy -= k
-            if (u == null) failed += k
+            if (u == null) failed[k] = System.currentTimeMillis()
             else {
                 synchronized(urls) { urls[k] = u; runCatching { store.writeText(JSONObject(urls as Map<*, *>).toString()) } }
                 status = "Imagen subida: $u"
