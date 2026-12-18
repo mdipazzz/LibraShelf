@@ -564,23 +564,32 @@ object DiscordImages {
         return post("https://litterbox.catbox.moe/resources/internals/api.php", f, mapOf("time" to "72h"), "litterbox")
     }
 
+    /** Subida multipart a mano con HttpURLConnection (HTTP/1.1, longitud fija): es lo más parecido a curl y evita el "No file!" de litterbox. */
     private fun post(url: String, f: java.io.File, extra: Map<String, String>, host: String): String? = try {
-        val boundary = "----LibraShelf" + System.currentTimeMillis()
-        val sb = StringBuilder()
-        (mapOf("reqtype" to "fileupload") + extra).forEach { (k, v) ->
-            sb.append("--$boundary\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n")
+        val boundary = "LibraShelf" + java.lang.Long.toHexString(System.nanoTime())
+        val data = f.readBytes()
+        if (data.isEmpty()) { status = "La imagen está vacía; se muestra el juego sin imagen."; null } else {
+            val png = f.extension.equals("png", true)
+            val head = StringBuilder()
+            (mapOf("reqtype" to "fileupload") + extra).forEach { (k, v) ->
+                head.append("--$boundary\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n")
+            }
+            head.append("--$boundary\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"cover.${if (png) "png" else "jpg"}\"\r\n" +
+                "Content-Type: image/${if (png) "png" else "jpeg"}\r\n\r\n")
+            val headB = head.toString().toByteArray(Charsets.UTF_8)
+            val tailB = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
+            val c = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
+            c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 15000; c.readTimeout = 30000
+            c.setRequestProperty("User-Agent", UPLOAD_UA)
+            c.setRequestProperty("Accept", "*/*")
+            c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            c.setFixedLengthStreamingMode((headB.size + data.size + tailB.size).toLong())
+            c.outputStream.use { it.write(headB); it.write(data); it.write(tailB) }
+            val code = c.responseCode
+            val body = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty().trim()
+            c.disconnect()
+            if (code == 200 && body.startsWith("https://")) body
+            else { status = if (body.startsWith("<")) "Litterbox ocupado o bloqueado temporalmente. Inténtalo de nuevo en unos minutos." else "No se pudo subir la imagen a $host ($code): ${body.take(120)}"; null }
         }
-        val png = f.extension.equals("png", true)
-        sb.append("--$boundary\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"cover.${if (png) "png" else "jpg"}\"\r\n" +
-            "Content-Type: image/${if (png) "png" else "jpeg"}\r\n\r\n")
-        val tail = "\r\n--$boundary--\r\n".toByteArray()
-        val req = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
-            .timeout(java.time.Duration.ofSeconds(20)).header("User-Agent", UPLOAD_UA)
-            .header("Content-Type", "multipart/form-data; boundary=$boundary")
-            .POST(java.net.http.HttpRequest.BodyPublishers.ofByteArray(sb.toString().toByteArray() + f.readBytes() + tail)).build()
-        val r = Http.client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString())
-        val body = r.body().trim()
-        if (r.statusCode() == 200 && body.startsWith("https://")) body
-        else { status = if (body.startsWith("<")) "Litterbox ocupado o bloqueado temporalmente. Inténtalo de nuevo en unos minutos." else "No se pudo subir la imagen a $host (${r.statusCode()}): ${body.take(120)}"; null }
     } catch (e: Exception) { status = "No se pudo subir la imagen a $host: ${e.message}"; null }
 }
