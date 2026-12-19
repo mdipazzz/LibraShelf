@@ -138,6 +138,15 @@ object Discord {
         return out
     }
 
+    /** Archivo local de [g] que habría que subir para mostrarlo en Discord (null si no hace falta: ya tiene dirección pública, es de Steam sin archivos o no se usa imagen). */
+    fun localToUpload(g: Game): String? {
+        val mode = pref("image", "cover")
+        val c = when (mode) { "cover" -> listOf(g.coverPath, g.iconPath, g.heroPath); "icon" -> listOf(g.iconPath, g.coverPath); else -> emptyList() }
+            .filterNotNull().filter { it.isNotBlank() }
+        if (c.any { it.startsWith("http", true) || java.io.File("$it.url").exists() }) return null
+        return c.firstOrNull { !it.startsWith("http", true) && java.io.File(it).exists() && DiscordImages.usable(it) }
+    }
+
     /** Lo que se mostraría en Discord para [g] con los ajustes actuales. */
     fun preview(g: Game): Preview {
         val adv = pref("adv", "0") == "1"
@@ -208,6 +217,11 @@ object Discord {
 /** Engancha la biblioteca con Discord: cada cambio de juego en ejecución actualiza el estado. */
 @Composable
 fun DiscordEffect(lib: Library) {
+    // Al abrir la app, deja subidas a Discord las imágenes que falten (las ya enviadas no se repiten).
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(8000)
+        if (Discord.enabled) DiscordImages.prewarm(lib.games.mapNotNull { Discord.localToUpload(it) })
+    }
     LaunchedEffect(lib) {
         snapshotFlow {
             val g = lib.running.firstOrNull()?.let { lib.byId(it) }
@@ -446,13 +460,24 @@ object DiscordImages {
 
     fun retry() { failed.clear() }
 
-    private fun key(f: java.io.File) = "v3|${f.path}|${f.length()}|${f.lastModified()}|${System.currentTimeMillis() / 172_800_000}"
+    // La clave es el archivo (ruta + tamaño + fecha): si cambias el icono, cambia la clave y se vuelve a subir.
+    private fun key(f: java.io.File) = "v4|${f.path}|${f.length()}|${f.lastModified()}"
+
+    /** Valor guardado: "enlace|caducidad" (0 = permanente). Un enlace caducado cuenta como no subido. */
+    private fun cached(k: String): String? = synchronized(urls) { urls[k] }?.let { v ->
+        val exp = v.substringAfter('|', "0").toLongOrNull() ?: 0L
+        if (exp > 0 && exp < System.currentTimeMillis()) null else v.substringBefore('|')
+    }
+    private fun remember(k: String, r: Pair<String, Long>) = synchronized(urls) {
+        urls[k] = r.first + "|" + r.second
+        runCatching { store.writeText(JSONObject(urls as Map<*, *>).toString()) }
+    }
 
     /** Enlace público si ya está subida; si no, la sube en segundo plano y devuelve null por ahora. */
     fun urlFor(path: String): String? {
         val f = java.io.File(path).takeIf { it.exists() } ?: return null
         val k = key(f)
-        synchronized(urls) { urls[k] }?.let { return it }
+        cached(k)?.let { return it }
         if (k in busy) return null
         failed[k]?.let { if (System.currentTimeMillis() - it < 600_000) return null else failed.remove(k) }   // tras un fallo se reintenta a los 10 min
         busy += k
@@ -462,12 +487,38 @@ object DiscordImages {
             busy -= k
             if (u == null) failed[k] = System.currentTimeMillis()
             else {
-                synchronized(urls) { urls[k] = u; runCatching { store.writeText(JSONObject(urls as Map<*, *>).toString()) } }
-                status = "Imagen subida: $u"
+                remember(k, u)
+                status = "Imagen subida: ${u.first}"
                 Discord.forceResend()
             }
         }
         return null
+    }
+
+    /**
+     * Al abrir la app sube, una a una, las imágenes que Discord aún no tiene. Las ya subidas se reconocen por la memoria
+     * (archivo + tamaño + fecha) y no se vuelven a enviar mientras el icono no cambie; los enlaces temporales (litterbox) caducan y se renuevan,
+     * los de catbox.moe son permanentes. Si el servidor bloquea la conexión se detiene para no insistir.
+     */
+    suspend fun prewarm(paths: List<String>) = withContext(Dispatchers.IO) {
+        val todo = paths.distinct().mapNotNull { p -> java.io.File(p).takeIf { it.exists() } }
+            .filter { f -> cached(key(f)) == null }
+        var n = 0
+        for (f in todo) {
+            n++
+            val k = key(f)
+            val recentFail = failed[k]?.let { System.currentTimeMillis() - it < 600_000 } == true
+            if (recentFail || k in busy) continue
+            busy += k
+            status = "Subiendo imágenes a Discord ($n/${todo.size})…"
+            val u = upload(f)
+            busy -= k
+            if (u == null) { failed[k] = System.currentTimeMillis(); if (status.startsWith("Litterbox ocupado")) break }
+            else remember(k, u)
+            kotlinx.coroutines.delay(1500)
+        }
+        if (todo.isNotEmpty() && !status.startsWith("Litterbox") && !status.startsWith("No se pudo")) status = "Imágenes de Discord al día."
+        Discord.forceResend()
     }
 
     private const val UPLOAD_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) LibraShelf"
@@ -560,10 +611,18 @@ object DiscordImages {
         } catch (_: Throwable) { f }
     }
 
-    /** Solo litterbox: es el único servidor que el proxy de imágenes de Discord consigue descargar. */
-    private fun upload(orig: java.io.File): String? {
+    /**
+     * Primero catbox.moe (el enlace no caduca nunca); si no responde, litterbox (72 h). Devuelve el enlace y cuándo caduca (0 = nunca).
+     * Si el primer servidor falla pero el segundo funciona, queda el enlace temporal y se renueva solo cuando caduque.
+     */
+    private fun upload(orig: java.io.File): Pair<String, Long>? {
         val f = slim(orig)
-        return post("https://litterbox.catbox.moe/resources/internals/api.php", f, mapOf("time" to "72h"), "litterbox")
+        post("https://catbox.moe/user/api.php", f, emptyMap(), "catbox.moe")?.let { return it to 0L }
+        val first = status
+        post("https://litterbox.catbox.moe/resources/internals/api.php", f, mapOf("time" to "72h"), "litterbox")
+            ?.let { return it to (System.currentTimeMillis() + 70L * 3_600_000) }
+        if (status.isBlank()) status = first
+        return null
     }
 
     /** Subida multipart a mano con HttpURLConnection (HTTP/1.1, longitud fija): es lo más parecido a curl y evita el "No file!" de litterbox. */

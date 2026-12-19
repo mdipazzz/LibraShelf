@@ -56,20 +56,30 @@ object TvNav {
     var actIdx by mutableStateOf(0)
     var achOpen by mutableStateOf(false)
     var achIdx by mutableStateOf(0)
+    var achFilter by mutableStateOf(0)   // 0 todos, 1 desbloqueados, 2 bloqueados
     private const val ACT_COUNT = 4
 
     fun achList(g: Game): List<Achievement> =
         Achievements.readCache(g.id).orEmpty().sortedWith(compareByDescending<Achievement> { it.unlocked }.thenByDescending { it.unlockedAt ?: 0L }.thenBy { it.name })
 
+    fun achFiltered(g: Game): List<Achievement> = achList(g).let { l ->
+        when (achFilter) { 1 -> l.filter { it.unlocked }; 2 -> l.filter { !it.unlocked }; else -> l }
+    }
+
     /** Devuelve true si la pulsación se usó. [exit] sale de la pantalla completa. */
     fun handle(lib: Library, k: PadKey, exit: () -> Unit): Boolean {
         val g = lib.selected ?: return false
         if (achOpen) {
-            val n = achList(g).size
+            val n = achFiltered(g).size
+            fun setFilter(d: Int) { achFilter = (achFilter + d + 3) % 3; achIdx = 0 }
             when (k) {
-                PadKey.Down, PadKey.Right -> achIdx = (achIdx + 1).coerceAtMost((n - 1).coerceAtLeast(0))
-                PadKey.Up, PadKey.Left -> achIdx = (achIdx - 1).coerceAtLeast(0)
-                PadKey.B, PadKey.A, PadKey.Y -> achOpen = false
+                PadKey.Down -> achIdx = (achIdx + 1).coerceAtMost((n - 1).coerceAtLeast(0))
+                PadKey.Up -> achIdx = (achIdx - 1).coerceAtLeast(0)
+                PadKey.Right -> achIdx = (achIdx + 6).coerceAtMost((n - 1).coerceAtLeast(0))
+                PadKey.Left -> achIdx = (achIdx - 6).coerceAtLeast(0)
+                PadKey.LB, PadKey.LT -> setFilter(-1)
+                PadKey.RB, PadKey.RT -> setFilter(1)
+                PadKey.B, PadKey.Y -> achOpen = false
                 else -> {}
             }
             return true
@@ -104,7 +114,7 @@ object TvNav {
                 else -> when (k) {   // ACH
                     PadKey.Left -> { zone = ACTIONS; actIdx = ACT_COUNT - 1 }
                     PadKey.Down -> zone = SHELF
-                    PadKey.A -> { achIdx = 0; achOpen = true }
+                    PadKey.A -> { achIdx = 0; achFilter = 0; achOpen = true }
                     else -> {}
                 }
             }
@@ -175,45 +185,100 @@ fun FullscreenHome(lib: Library, game: Game, modifier: Modifier = Modifier) {
     }
 }
 
-/** Lista completa de logros a pantalla completa; se recorre con arriba/abajo y se cierra con B o A. */
+/**
+ * Pantalla de logros del modo TV (ocupa toda la ventana, no es un diálogo): a la izquierda el juego y su progreso,
+ * a la derecha la lista. ↑/↓ recorren, ←/→ saltan de 6 en 6, LB/RB cambian el filtro y B vuelve.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TvAchOverlay(game: Game) {
     val cs = MaterialTheme.colorScheme
     val tp = MaterialTheme.typography
-    val rows = remember(game.id) { TvNav.achList(game) }
+    val all = remember(game.id) { TvNav.achList(game) }
+    val rows = TvNav.achFiltered(game)
+    val done = all.count { it.unlocked }
+    val total = all.size
+    val frac = if (total > 0) done.toFloat() / total else 0f
+    val rarest = all.filter { it.unlocked && it.percent != null }.minByOrNull { it.percent!! }
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(TvNav.achIdx) { if (rows.isNotEmpty()) state.animateScrollToItem((TvNav.achIdx - 2).coerceAtLeast(0)) }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable { TvNav.achOpen = false }, contentAlignment = Alignment.Center) {
-        Surface(color = cs.surfaceContainer, shape = RoundedCornerShape(40.dp), modifier = Modifier.width(640.dp).fillMaxHeight(0.82f).clickable(enabled = false) {}) {
-            Column(Modifier.padding(28.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.EmojiEvents, null, tint = cs.primary)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Logros · ${game.name}", style = tp.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${rows.count { it.unlocked }} / ${rows.size}", style = tp.titleMedium, color = cs.onSurfaceVariant)
+    LaunchedEffect(TvNav.achIdx, TvNav.achFilter) { if (rows.isNotEmpty()) state.animateScrollToItem((TvNav.achIdx - 2).coerceAtLeast(0)) }
+    val white = Color.White
+    Box(Modifier.fillMaxSize().background(cs.surface)) {
+        KawarpBackground(game.coverSrc() ?: game.heroSrc(), Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
+        Row(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 36.dp), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+            // ── Izquierda: juego y progreso
+            Column(Modifier.width(340.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    GameImage(game.coverSrc(), game.name, 400, Modifier.width(96.dp).height(136.dp), RoundedCornerShape(24.dp))
+                    Column {
+                        Text("Logros", style = tp.labelLarge, color = white.copy(alpha = 0.7f))
+                        Text(game.name, style = tp.headlineSmall, color = white, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                Spacer(Modifier.height(16.dp))
-                if (rows.isEmpty()) Text("Aún no hay logros descargados para este juego.", style = tp.bodyLarge, color = cs.onSurfaceVariant)
-                LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                    items(rows.size) { i ->
-                        val a = rows[i]
-                        val sel = i == TvNav.achIdx
-                        val shape = RoundedCornerShape(24.dp)
+                Surface(color = cs.surfaceContainer.copy(alpha = 0.9f), shape = RoundedCornerShape(36.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(progress = { 1f }, modifier = Modifier.size(150.dp), strokeWidth = 14.dp, color = cs.surfaceContainerHighest, trackColor = Color.Transparent, strokeCap = androidx.compose.ui.graphics.StrokeCap.Round)
+                            CircularProgressIndicator(progress = { frac }, modifier = Modifier.size(150.dp), strokeWidth = 14.dp, color = cs.primary, trackColor = Color.Transparent, strokeCap = androidx.compose.ui.graphics.StrokeCap.Round)
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("${(frac * 100).toInt()} %", style = tp.headlineMedium)
+                                Text("$done / $total", style = tp.bodyMedium, color = cs.onSurfaceVariant)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("$done", style = tp.titleLarge, color = cs.primary); Text("Desbloqueados", style = tp.labelSmall, color = cs.onSurfaceVariant) }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("${total - done}", style = tp.titleLarge); Text("Por conseguir", style = tp.labelSmall, color = cs.onSurfaceVariant) }
+                        }
+                        rarest?.let { Text("Más raro: ${it.name} (${"%.1f".format(it.percent)} %)", style = tp.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+                // Filtros
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Todos" to all.size, "Desbloqueados" to done, "Bloqueados" to (total - done)).forEachIndexed { i, (label, n) ->
+                        val sel = TvNav.achFilter == i
+                        val shape = RoundedCornerShape(22.dp)
                         Row(
-                            Modifier.fillMaxWidth().clip(shape).background(if (sel) cs.secondaryContainer else cs.surfaceContainerHigh)
-                                .border(3.dp, if (sel) cs.primary else Color.Transparent, shape).padding(12.dp),
+                            Modifier.fillMaxWidth().clip(shape).background(if (sel) cs.primaryContainer else cs.surfaceContainer.copy(alpha = 0.7f)).padding(horizontal = 18.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            GameImage(if (a.unlocked) a.iconUnlocked else (a.iconLocked ?: a.iconUnlocked), a.name, 128,
-                                Modifier.size(52.dp).alpha(if (a.unlocked) 1f else 0.5f), RoundedCornerShape(16.dp))
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(a.name, style = tp.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (a.description.isNotBlank()) Text(a.description, style = tp.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (a.unlocked) Icon(Icons.Rounded.CheckCircle, null, tint = cs.primary)
-                            else Icon(Icons.Rounded.Lock, null, tint = cs.onSurfaceVariant.copy(alpha = 0.6f))
+                            Text(label, style = tp.titleSmall, color = if (sel) cs.onPrimaryContainer else cs.onSurface, modifier = Modifier.weight(1f))
+                            Text("$n", style = tp.titleSmall, color = if (sel) cs.onPrimaryContainer else cs.onSurfaceVariant)
                         }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Text("↑ ↓ mover   ← → saltar   LB / RB filtro   B volver", style = tp.labelMedium, color = white.copy(alpha = 0.75f))
+            }
+            // ── Derecha: lista
+            if (rows.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Text(if (all.isEmpty()) "Aún no hay logros descargados para este juego." else "No hay logros en este filtro.", style = tp.titleMedium, color = white.copy(alpha = 0.8f))
+                }
+            } else LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
+                items(rows.size) { i ->
+                    val a = rows[i]
+                    val sel = i == TvNav.achIdx
+                    val shape = RoundedCornerShape(28.dp)
+                    Row(
+                        Modifier.fillMaxWidth().clip(shape).background(if (sel) cs.secondaryContainer else cs.surfaceContainer.copy(alpha = 0.88f))
+                            .border(3.dp, if (sel) cs.primary else Color.Transparent, shape).padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GameImage(a.icon, a.name, 160, Modifier.size(68.dp).alpha(if (a.unlocked) 1f else 0.5f), RoundedCornerShape(20.dp))
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(a.name, style = tp.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (a.description.isNotBlank()) Text(a.description, style = tp.bodyMedium, color = cs.onSurfaceVariant, maxLines = if (sel) 3 else 2, overflow = TextOverflow.Ellipsis)
+                            val extra = listOfNotNull(
+                                if (a.unlocked && a.unlockedAt != null) "Desbloqueado el ${java.time.Instant.ofEpochMilli(a.unlockedAt.let { if (it < 100_000_000_000L) it * 1000 else it }).atZone(java.time.ZoneId.systemDefault()).toLocalDate()}" else null,
+                                a.percent?.let { "${"%.1f".format(it)} % de jugadores" },
+                            ).joinToString(" · ")
+                            if (extra.isNotBlank()) Text(extra, style = tp.labelMedium, color = if (a.unlocked) cs.primary else cs.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        if (a.unlocked) Icon(Icons.Rounded.CheckCircle, null, Modifier.size(30.dp), tint = cs.primary)
+                        else Icon(Icons.Rounded.Lock, null, Modifier.size(26.dp), tint = cs.onSurfaceVariant.copy(alpha = 0.6f))
                     }
                 }
             }

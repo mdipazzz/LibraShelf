@@ -75,9 +75,37 @@ fun PadEffect(lib: Library, fullscreen: Boolean, setFullscreen: (Boolean) -> Uni
             runCatching {
                 when (k) {
                     PadKey.Start -> setFullscreen(!fs)
-                    else -> if (fs) TvNav.handle(lib, k) { setFullscreen(false) }
+                    else -> if (fs) TvNav.handle(lib, k) { setFullscreen(false) } else PadKeys.send(k)
                 }
             }
+        }
+    }
+}
+
+/**
+ * Fuera de la pantalla completa, el mando se traduce a teclas para que funcione en toda la app:
+ * cruceta/stick = flechas (mueven el foco), A = Intro (pulsa), B = Escape (cierra/atrás), LB/RB = Shift+Tab / Tab.
+ */
+object PadKeys {
+    fun send(k: PadKey) {
+        val (code, shift) = when (k) {
+            PadKey.Up -> java.awt.event.KeyEvent.VK_UP to false
+            PadKey.Down -> java.awt.event.KeyEvent.VK_DOWN to false
+            PadKey.Left -> java.awt.event.KeyEvent.VK_LEFT to false
+            PadKey.Right -> java.awt.event.KeyEvent.VK_RIGHT to false
+            PadKey.A -> java.awt.event.KeyEvent.VK_ENTER to false
+            PadKey.B -> java.awt.event.KeyEvent.VK_ESCAPE to false
+            PadKey.LB -> java.awt.event.KeyEvent.VK_TAB to true
+            PadKey.RB -> java.awt.event.KeyEvent.VK_TAB to false
+            else -> return
+        }
+        java.awt.EventQueue.invokeLater {
+            val target = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner ?: return@invokeLater
+            val mods = if (shift) java.awt.event.InputEvent.SHIFT_DOWN_MASK else 0
+            val ch = if (code == java.awt.event.KeyEvent.VK_ENTER) '\n' else java.awt.event.KeyEvent.CHAR_UNDEFINED
+            fun ev(id: Int) = java.awt.event.KeyEvent(target, id, System.currentTimeMillis(), mods, code, ch)
+            target.dispatchEvent(ev(java.awt.event.KeyEvent.KEY_PRESSED))
+            target.dispatchEvent(ev(java.awt.event.KeyEvent.KEY_RELEASED))
         }
     }
 }

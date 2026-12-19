@@ -68,6 +68,7 @@ private enum class Section(val label: String, val icon: ImageVector, val blurb: 
     ubisoft("Ubisoft Connect", Icons.Rounded.SportsEsports, "Importar juegos instalados de Ubisoft", false, "Cuenta"),
     ea("EA App", Icons.Rounded.SportsEsports, "Importar juegos instalados de EA", false, "Cuenta"),
     // Integraciones, agrupadas por lo que hacen.
+    playnite("Playnite", Icons.Rounded.Download, "Importa tu biblioteca con horas, notas y multimedia", true, "Juegos"),
     emulation("Emuladores", Icons.Rounded.VideogameAsset, "RetroArch y otros emuladores, ROMs", true, "Juegos"),
     artwork("SteamGridDB", Icons.Rounded.Image, "Portadas, banners, logos e iconos", true, "Contenido"),
     igdb("IGDB", Icons.Rounded.LibraryBooks, "Metadatos de los juegos", true, "Contenido", "igdb"),
@@ -165,6 +166,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                                     Section.retroachievements -> RetroAchievementsSection(lib)
                                     Section.newgrounds -> NewgroundsSection(lib)
                                     Section.discord -> DiscordSettings(lib)
+                                    Section.playnite -> PlayniteSection(lib)
                                     Section.emulation -> EmulationSection(lib)
                                     Section.storage -> DataSection(lib)
                                     Section.gamepad -> GamepadSection()
@@ -584,6 +586,59 @@ private fun StoreImportSection(lib: Library, which: String, title: String, sub: 
     )
     Text(
         "Se detectan los juegos instalados en este equipo. Si instalas o desinstalas algo, vuelve a importar para actualizar la lista.",
+        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.segBreak().padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun PlayniteSection(lib: Library) {
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<List<Playnite.Found>>(emptyList()) }
+    fun run(all: Boolean) {
+        busy = true; msg = "Buscando Playnite…"
+        scope.launch {
+            msg = runCatching {
+                val f = if (!all && found.isNotEmpty()) found else Playnite.find { msg = it }
+                found = f
+                if (f.isEmpty()) "No se encontró Playnite en ningún disco."
+                else Playnite.import(lib, f.first()) { msg = it }.message
+            }.getOrElse { "Error: ${it.message}" }
+            busy = false
+        }
+    }
+    var confirmRemove by remember { mutableStateOf(false) }
+    val mine = lib.games.filter { it.id.startsWith("playnite-") }
+    SettingsLabel("Estado")
+    SettingsTile("${mine.size} juegos de Playnite en tu biblioteca",
+        if (mine.isEmpty()) "Aún no has importado nada de Playnite" else "${mine.sumOf { it.playSeconds } / 3600} h jugadas en total")
+    SettingsLabel("Importar")
+    SettingsTile("Importar desde Playnite", "Busca Playnite en todos los discos y trae tus juegos con sus datos", trailing = {
+        FilledTonalButton(enabled = !busy, onClick = { run(true) }) {
+            Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (busy) "Trabajando…" else "Buscar e importar")
+        }
+    }, below = {
+        found.firstOrNull()?.let { Spacer(Modifier.height(8.dp)); Text("Encontrado: ${it.libraryDir.absolutePath}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+        msg?.let { Spacer(Modifier.height(8.dp)); Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.primary) }
+    })
+    SettingsLabel("Mantenimiento")
+    SettingsTile(
+        "Quitar juegos de Playnite", "Los saca de la biblioteca; no borra nada del disco ni de Playnite",
+        trailing = {
+            if (!confirmRemove) FilledTonalButton(enabled = mine.isNotEmpty() && !busy, onClick = { confirmRemove = true }) { Text("Quitar") }
+            else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { confirmRemove = false }) { Text("Cancelar") }
+                Button(colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError), onClick = {
+                    mine.forEach { lib.remove(it.id) }; confirmRemove = false; msg = "Se quitaron ${mine.size} juegos."
+                }) { Text("Confirmar") }
+            }
+        },
+    )
+    Text(
+        "Se importan horas jugadas, última partida, favoritos, notas, estado, valoración, descripción, desarrollador, género, etiquetas, fecha, portada, fondo e icono. " +
+            "Los juegos que ya tienes se completan sin pisar tus datos. Playnite no se modifica.",
         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.segBreak().padding(horizontal = 8.dp, vertical = 4.dp),
     )
 }
