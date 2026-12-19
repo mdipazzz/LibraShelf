@@ -70,7 +70,7 @@ private suspend fun measure(): Usage = withContext(Dispatchers.IO) {
     Usage(total, per, (total - per.sum()).coerceAtLeast(0), root.usableSpace)
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StoragePage() {
     val cs = MaterialTheme.colorScheme
@@ -81,107 +81,71 @@ fun StoragePage() {
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(rev) { usage = runCatching { measure() }.getOrNull() }
     val scope = rememberCoroutineScope()
-    // Cada categoría tiene su pareja de colores y su forma.
-    val pairs = listOf(cs.primaryContainer to cs.onPrimaryContainer, cs.tertiaryContainer to cs.onTertiaryContainer, cs.secondaryContainer to cs.onSecondaryContainer,
-        cs.primaryContainer to cs.onPrimaryContainer, cs.tertiaryContainer to cs.onTertiaryContainer, cs.secondaryContainer to cs.onSecondaryContainer)
-    val solid = listOf(cs.primary, cs.tertiary, cs.secondary, cs.primary.copy(alpha = 0.6f), cs.tertiary.copy(alpha = 0.6f), cs.secondary.copy(alpha = 0.6f))
-    val shapes = listOf(ExpressiveShapes.Cookie9, CircleShape, ExpressiveShapes.Cookie9, CircleShape, ExpressiveShapes.Cookie9, CircleShape)
+    val u = usage
+    if (u == null) { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { LoadingShapes() }; return }
 
-    run {
-        run {
-            run {
-                val u = usage
-                if (u == null) Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { LoadingShapes() }
-                else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Tarjeta principal
-                    Surface(color = cs.primaryContainer, shape = RoundedCornerShape(40.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(26.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(72.dp).clip(ExpressiveShapes.Cookie9).background(cs.primary), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.Storage, null, Modifier.size(34.dp), tint = cs.onPrimary)
-                                }
-                                Spacer(Modifier.width(20.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(fmtBytes(u.total), style = tp.displaySmall, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer)
-                                    Text("usados por LibraShelf", style = tp.bodyLarge, color = cs.onPrimaryContainer.copy(alpha = 0.75f))
-                                }
-                                Surface(color = cs.primary, shape = RoundedCornerShape(50)) {
-                                    Text("${fmtBytes(u.free)} libres", style = tp.labelLarge, color = cs.onPrimary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp))
-                                }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Cabecera: número grande + barra con tramos (todo en el color de acento, solo cambia la intensidad)
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                val (num, unit) = fmtBytes(u.total).split(" ").let { it[0] to it[1] }
+                Text(num, fontSize = 56.sp, color = cs.onSurface)
+                Spacer(Modifier.width(8.dp))
+                Text("$unit usado", style = tp.titleMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 12.dp))
+                Spacer(Modifier.weight(1f))
+                Text("${fmtBytes(u.free)} libres en el disco", style = tp.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 12.dp))
+            }
+            val parts = u.perCat + u.other
+            val shades = listOf(1f, 0.8f, 0.62f, 0.48f, 0.36f, 0.26f, 0.16f)
+            Row(Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(50)).background(cs.surfaceContainerHighest), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (u.total > 0) parts.forEachIndexed { i, p ->
+                    if (p > 0) Box(Modifier.weight(p.toFloat().coerceAtLeast(u.total * 0.015f)).fillMaxHeight().background(cs.primary.copy(alpha = shades[i % shades.size])))
+                }
+            }
+        }
+        // Lista de categorías: filas agrupadas, como el resto de Ajustes
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            CATS.forEachIndexed { i, c ->
+                val sz = u.perCat[i]
+                val big = 28.dp; val small = 6.dp
+                val shape = RoundedCornerShape(
+                    topStart = if (i == 0) big else small, topEnd = if (i == 0) big else small,
+                    bottomStart = if (i == CATS.lastIndex) big else small, bottomEnd = if (i == CATS.lastIndex) big else small,
+                )
+                Surface(color = cs.surfaceContainerHigh, shape = shape, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(44.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
+                                Icon(c.icon, null, Modifier.size(22.dp), tint = cs.onSecondaryContainer)
                             }
-                            // Barra gruesa en tramos redondeados
-                            val parts = u.perCat + u.other
-                            Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (u.total <= 0) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(50)).background(cs.onPrimaryContainer.copy(alpha = 0.12f)))
-                                else parts.forEachIndexed { i, p ->
-                                    if (p > 0) Box(Modifier.weight(p.toFloat().coerceAtLeast(u.total * 0.02f)).fillMaxHeight().clip(RoundedCornerShape(50))
-                                        .background(if (i < CATS.size) solid[i] else cs.onPrimaryContainer.copy(alpha = 0.35f)))
-                                }
-                            }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                CATS.forEachIndexed { i, c ->
-                                    if (u.perCat[i] > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.size(10.dp).clip(CircleShape).background(solid[i])); Spacer(Modifier.width(6.dp))
-                                        Text(c.title, style = tp.labelMedium, color = cs.onPrimaryContainer)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    // Categorías en dos columnas
-                    CATS.indices.chunked(2).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
-                            row.forEach { i ->
-                                val c = CATS[i]; val sz = u.perCat[i]
-                                val (bg, fg) = pairs[i]
-                                Surface(color = bg, shape = RoundedCornerShape(32.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Box(Modifier.size(48.dp).clip(shapes[i]).background(solid[i].copy(alpha = 1f)), contentAlignment = Alignment.Center) {
-                                                Icon(c.icon, null, Modifier.size(24.dp), tint = bg)
-                                            }
-                                            Spacer(Modifier.weight(1f))
-                                            Text(if (u.total > 0) "${(sz * 100 / u.total)} %" else "0 %", style = tp.labelLarge, color = fg.copy(alpha = 0.75f))
-                                        }
-                                        Text(fmtBytes(sz), style = tp.headlineSmall, fontWeight = FontWeight.Bold, color = fg)
-                                        Column(Modifier.weight(1f)) {
-                                            Text(c.title, style = tp.titleSmall, color = fg)
-                                            Text(c.sub, style = tp.bodySmall, color = fg.copy(alpha = 0.7f))
-                                        }
-                                        if (c.warn == null) Text("Tus datos", style = tp.labelMedium, color = fg.copy(alpha = 0.6f))
-                                        else if (confirm == i) {
-                                            Text(c.warn, style = tp.bodySmall, color = cs.error)
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                OutlinedButton(onClick = { confirm = null }) { Text("Cancelar") }
-                                                Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError), onClick = {
-                                                    busy = true
-                                                    scope.launch {
-                                                        withContext(Dispatchers.IO) { dataFolder().listFiles()?.filter { c.match(it.name) }?.forEach { runCatching { it.deleteRecursively() } } }
-                                                        confirm = null; busy = false; rev++
-                                                    }
-                                                }) { Text("Vaciar") }
-                                            }
-                                        } else FilledTonalButton(enabled = sz > 0, onClick = { confirm = i }) {
-                                            Icon(Icons.Rounded.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Vaciar")
-                                        }
-                                    }
-                                }
-                            }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                    Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Folder, null, tint = cs.onSurfaceVariant)
                             Spacer(Modifier.width(16.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("Biblioteca y ajustes · ${fmtBytes(u.other)}", style = tp.titleSmall)
-                                Text(dataFolder().absolutePath, style = tp.labelSmall, color = cs.onSurfaceVariant)
+                                Text(c.title, style = tp.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("${fmtBytes(sz)} · ${c.sub}", style = tp.bodySmall, color = cs.onSurfaceVariant)
                             }
+                            if (c.warn == null) Text("Tus datos", style = tp.labelMedium, color = cs.onSurfaceVariant)
+                            else if (confirm == i) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TextButton(onClick = { confirm = null }) { Text("Cancelar") }
+                                Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError), onClick = {
+                                    busy = true
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { dataFolder().listFiles()?.filter { c.match(it.name) }?.forEach { runCatching { it.deleteRecursively() } } }
+                                        confirm = null; busy = false; rev++
+                                    }
+                                }) { Text("Vaciar") }
+                            } else IconButton(enabled = sz > 0, onClick = { confirm = i }) { Icon(Icons.Rounded.Delete, "Vaciar", tint = cs.onSurfaceVariant) }
                         }
+                        Spacer(Modifier.height(12.dp))
+                        LinearProgressIndicator(
+                            progress = { if (u.total > 0) sz.toFloat() / u.total else 0f },
+                            modifier = Modifier.fillMaxWidth().height(6.dp), strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            color = cs.primary, trackColor = cs.surfaceContainerHighest,
+                        )
+                        if (confirm == i && c.warn != null) Text(c.warn, style = tp.bodySmall, color = cs.error, modifier = Modifier.padding(top = 10.dp))
                     }
                 }
             }
         }
+        Text("Carpeta de datos: ${dataFolder().absolutePath} · Biblioteca y ajustes: ${fmtBytes(u.other)}", style = tp.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
     }
 }
