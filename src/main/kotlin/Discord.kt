@@ -475,7 +475,7 @@ private fun DiscordExclusions(lib: Library) {
                     leadingIcon = { Icon(Icons.Rounded.Search, null) }, modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(10.dp))
-                ConnectedButtonGroup(listOf(false, true), onlyExcluded, { if (it) "Excluidos ($count)" else "Todos (${lib.games.size})" }) { onlyExcluded = it }
+                ConnectedButtonGroup(listOf(false, true), onlyExcluded, { if (it) "Excluidos ($count)" else "Todos (${lib.games.size})" }, onSelect = { onlyExcluded = it })
                 Spacer(Modifier.height(12.dp))
                 if (list.isEmpty()) Text(if (onlyExcluded && query.isBlank()) "No hay juegos excluidos." else "Ningún juego coincide.",
                     style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
