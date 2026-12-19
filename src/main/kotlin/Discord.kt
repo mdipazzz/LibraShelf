@@ -138,12 +138,18 @@ object Discord {
         return out
     }
 
+    /** Dirección de origen guardada junto al archivo, solo si sigue siendo de ese archivo (si el archivo se cambió después, se ignora). */
+    fun sidecar(path: String): String? = runCatching {
+        val f = java.io.File(path); val u = java.io.File("$path.url")
+        if (!u.exists() || (f.exists() && f.lastModified() > u.lastModified() + 5_000)) null else u.readText().trim().takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
     /** Archivo local de [g] que habría que subir para mostrarlo en Discord (null si no hace falta: ya tiene dirección pública, es de Steam sin archivos o no se usa imagen). */
     fun localToUpload(g: Game): String? {
         val mode = pref("image", "cover")
         val c = when (mode) { "cover" -> listOf(g.coverPath, g.iconPath, g.heroPath); "icon" -> listOf(g.iconPath, g.coverPath); else -> emptyList() }
             .filterNotNull().filter { it.isNotBlank() }
-        if (c.any { it.startsWith("http", true) || java.io.File("$it.url").exists() }) return null
+        if (c.any { it.startsWith("http", true) || sidecar(it) != null }) return null
         return c.firstOrNull { !it.startsWith("http", true) && java.io.File(it).exists() && DiscordImages.usable(it) }
     }
 
@@ -163,7 +169,7 @@ object Discord {
         }.filterNotNull().filter { it.isNotBlank() }
         // Dirección pública: la propia (http) o la de origen que guardó Metadatos automáticos junto al archivo (así no hace falta subir nada).
         val remote = candidates.firstOrNull { it.startsWith("http", ignoreCase = true) }
-            ?: candidates.firstNotNullOfOrNull { c -> runCatching { java.io.File("$c.url").takeIf { it.exists() }?.readText()?.trim() }.getOrNull()?.takeIf { it.startsWith("https://") && !it.substringBefore('?').endsWith(".ico", true) } }
+            ?: candidates.firstNotNullOfOrNull { c -> sidecar(c)?.takeIf { it.startsWith("https://") && !it.substringBefore('?').endsWith(".ico", true) } }
         val local = candidates.firstOrNull { !it.startsWith("http", ignoreCase = true) && java.io.File(it).exists() && DiscordImages.usable(it) }
         val image = when {
             mode == "none" -> ""
