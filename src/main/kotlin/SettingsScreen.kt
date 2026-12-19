@@ -57,7 +57,7 @@ object UiSettings {
 private enum class Section(val label: String, val icon: ImageVector, val blurb: String, val integ: Boolean, val group: String, val brand: String? = null) {
     appearance("Apariencia", Icons.Rounded.Palette, "Colores y detalles visuales", false, "Interfaz"),
     library("Biblioteca", Icons.Rounded.GridView, "Vista, detalle y carpetas de juegos", false, "Interfaz"),
-    storage("Datos", Icons.Rounded.Storage, "Copias de seguridad y almacenamiento", false, "Sistema"),
+    storage("Almacenamiento y datos", Icons.Rounded.Storage, "Espacio usado, limpieza, copias de seguridad e importación", false, "Sistema"),
     gamepad("Mandos", Icons.Rounded.Gamepad, "Prueba de botones, sticks y gatillos", false, "Sistema"),
     updates("Actualizaciones", Icons.Rounded.SystemUpdate, "Buscar y instalar nuevas versiones", false, "Sistema"),
     // Cuenta y bibliotecas (tiendas de las que importas tus juegos).
@@ -168,7 +168,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                                     Section.discord -> DiscordSettings(lib)
                                     Section.playnite -> PlayniteSection(lib)
                                     Section.emulation -> EmulationSection(lib)
-                                    Section.storage -> DataSection(lib)
+                                    Section.storage -> { StorageTile(); DataSection(lib) }
                                     Section.gamepad -> GamepadSection()
                                     Section.updates -> UpdatesSection()
                                 }

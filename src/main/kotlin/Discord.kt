@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -439,33 +440,69 @@ fun DiscordSettings(lib: Library) {
     }
 }
 
-/** Juegos que no se muestran en Discord (por ejemplo los que ya traen su propio Rich Presence). */
+/** Juegos que no se muestran en Discord: una fila que abre su propia página con la lista (con iconos) y un buscador. */
 @Composable
 private fun DiscordExclusions(lib: Library) {
     val cs = MaterialTheme.colorScheme
     var rev by remember { mutableStateOf(0) }
-    var query by remember { mutableStateOf("") }
-    val excluded = remember(rev, lib.games) { lib.games.filter { Discord.isSkipped(it.id) } }
-    val shown = if (query.isBlank()) excluded
-        else lib.games.filter { it.name.contains(query, true) }.sortedBy { it.name.lowercase() }.take(30)
-    Text("Los juegos excluidos no aparecen en tu perfil de Discord al abrirlos. Úsalo para los que ya muestran su propio estado.",
-        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.segBreak().padding(horizontal = 8.dp))
-    OutlinedTextField(
-        query, { query = it }, singleLine = true, label = { Text("Buscar un juego para excluir") },
-        modifier = Modifier.segBreak().fillMaxWidth(),
+    var open by remember { mutableStateOf(false) }
+    val count = remember(rev, lib.games) { lib.games.count { Discord.isSkipped(it.id) } }
+    SettingsTile(
+        "Exclusiones", if (count == 0) "Ningún juego excluido. Úsalo para los que ya muestran su propio estado en Discord." else "$count ${if (count == 1) "juego excluido" else "juegos excluidos"} de Discord",
+        onClick = { open = true }, trailing = { Icon(Icons.Rounded.ChevronRight, null) },
     )
-    if (shown.isEmpty()) Text(
-        if (query.isBlank()) "No hay juegos excluidos." else "Ningún juego coincide.",
-        style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.segBreak().padding(horizontal = 8.dp),
-    )
-    shown.forEach { g ->
-        val on = remember(rev, g.id) { Discord.isSkipped(g.id) }
-        SwitchTile(g.name, if (on) "Excluido de Discord" else "Se muestra en Discord", on) {
-            Discord.setSkipped(g.id, it); rev++; Discord.forceResend()
+    if (open) androidx.compose.ui.window.Dialog(onDismissRequest = { open = false; rev++ }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        var query by remember { mutableStateOf("") }
+        var onlyExcluded by remember { mutableStateOf(false) }
+        val list = remember(rev, lib.games, query, onlyExcluded) {
+            lib.games.filter { (!onlyExcluded || Discord.isSkipped(it.id)) && (query.isBlank() || it.name.contains(query, true)) }
+                .sortedBy { it.name.lowercase() }
         }
-    }
-    if (excluded.isNotEmpty()) FilledTonalButton(onClick = { excluded.forEach { Discord.setSkipped(it.id, false) }; rev++; Discord.forceResend() }, modifier = Modifier.segBreak()) {
-        Text("Quitar todas las exclusiones")
+        Surface(color = cs.surfaceContainer, shape = RoundedCornerShape(36.dp), modifier = Modifier.width(720.dp).fillMaxHeight(0.86f)) {
+            Column(Modifier.padding(24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { open = false; rev++ }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Exclusiones de Discord", style = MaterialTheme.typography.titleLarge)
+                        Text("Los juegos marcados no aparecen en tu perfil al abrirlos.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
+                    TextButton(enabled = count > 0, onClick = { lib.games.forEach { if (Discord.isSkipped(it.id)) Discord.setSkipped(it.id, false) }; rev++; Discord.forceResend() }) { Text("Quitar todas") }
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    query, { query = it }, singleLine = true, label = { Text("Buscar un juego") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) }, modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
+                ConnectedButtonGroup(listOf(false, true), onlyExcluded, { if (it) "Excluidos ($count)" else "Todos (${lib.games.size})" }) { onlyExcluded = it }
+                Spacer(Modifier.height(12.dp))
+                if (list.isEmpty()) Text(if (onlyExcluded && query.isBlank()) "No hay juegos excluidos." else "Ningún juego coincide.",
+                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                    items(list.size, key = { list[it].id }) { i ->
+                        val g = list[i]
+                        val on = remember(rev, g.id) { Discord.isSkipped(g.id) }
+                        val toggle = { v: Boolean -> Discord.setSkipped(g.id, v); rev++; Discord.forceResend() }
+                        Surface(
+                            color = if (on) cs.secondaryContainer else cs.surfaceContainerHigh, shape = RoundedCornerShape(20.dp),
+                            onClick = { toggle(!on) }, modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                GameImage(g.iconSrc() ?: g.coverSrc(), g.name, 128, Modifier.size(48.dp), RoundedCornerShape(14.dp))
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(g.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    Text(if (on) "Excluido de Discord" else g.source.label, style = MaterialTheme.typography.bodySmall,
+                                        color = if (on) cs.onSecondaryContainer else cs.onSurfaceVariant)
+                                }
+                                Switch(on, { toggle(it) })
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
