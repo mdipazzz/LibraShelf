@@ -467,7 +467,7 @@ object DiscordImages {
     fun retry() { failed.clear() }
 
     // La clave es el archivo (ruta + tamaño + fecha): si cambias el icono, cambia la clave y se vuelve a subir.
-    private fun key(f: java.io.File) = "v4|${f.path}|${f.length()}|${f.lastModified()}"
+    private fun key(f: java.io.File) = "v5|${f.path}|${f.length()}|${f.lastModified()}"
 
     /** Valor guardado: "enlace|caducidad" (0 = permanente). Un enlace caducado cuenta como no subido. */
     private fun cached(k: String): String? = synchronized(urls) { urls[k] }?.let { v ->
@@ -607,13 +607,13 @@ object DiscordImages {
             val img = (if (f.extension.equals("ico", true)) decodeIco(f) else null) ?: javax.imageio.ImageIO.read(f) ?: return f
             val k = minOf(1.0, 512.0 / maxOf(img.width, img.height))
             val w = maxOf(1, (img.width * k).toInt()); val h = maxOf(1, (img.height * k).toInt())
-            val out = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            // ARGB y sin fondo: se conserva la transparencia (por eso se sube como PNG).
+            val out = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)
             val g = out.createGraphics()
-            g.color = java.awt.Color.BLACK; g.fillRect(0, 0, w, h)
             g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
             g.drawImage(img, 0, 0, w, h, null); g.dispose()
-            val tmp = java.io.File.createTempFile("ls_rpc_", ".jpg").also { it.deleteOnExit() }
-            if (javax.imageio.ImageIO.write(out, "jpg", tmp)) tmp else f
+            val tmp = java.io.File.createTempFile("ls_rpc_", ".png").also { it.deleteOnExit() }
+            if (javax.imageio.ImageIO.write(out, "png", tmp)) tmp else f
         } catch (_: Throwable) { f }
     }
 
