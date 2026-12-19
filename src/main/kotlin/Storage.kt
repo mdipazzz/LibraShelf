@@ -70,61 +70,9 @@ private suspend fun measure(): Usage = withContext(Dispatchers.IO) {
     Usage(total, per, (total - per.sum()).coerceAtLeast(0), root.usableSpace)
 }
 
-/** Fila "Almacenamiento" de Ajustes → Almacenamiento y datos: muestra lo usado y lo libre, y abre el detalle. */
-@Composable
-fun StorageTile() {
-    var open by remember { mutableStateOf(false) }
-    var usage by remember { mutableStateOf<Usage?>(null) }
-    LaunchedEffect(open) { usage = runCatching { measure() }.getOrNull() }
-    IconTile(Icons.Rounded.Storage, "Almacenamiento",
-        usage?.let { "${fmtBytes(it.total)} utilizados • ${fmtBytes(it.free)} libres" } ?: "Calculando…") { open = true }
-    if (open) StorageDialog { open = false }
-}
-
-/** Página "Almacenamiento y datos": un grupo con dos filas con icono; cada una abre su propia ventana. */
-@Composable
-fun StorageAndData(lib: Library) {
-    var backup by remember { mutableStateOf(false) }
-    SettingsLabel("Almacenamiento y datos")
-    StorageTile()
-    IconTile(Icons.Rounded.SettingsBackupRestore, "Copia de seguridad e importación",
-        "Haz una copia de seguridad de tu biblioteca o impórtala desde otras aplicaciones") { backup = true }
-    if (backup) Dialog(onDismissRequest = { backup = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val cs = MaterialTheme.colorScheme
-        Surface(color = cs.surfaceContainer, shape = RoundedCornerShape(36.dp), modifier = Modifier.width(720.dp).fillMaxHeight(0.88f)) {
-            Column(Modifier.padding(24.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Copia de seguridad e importación", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { backup = false }) { Icon(Icons.Rounded.Close, "Cerrar") }
-                }
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    SegmentedColumn(Modifier.fillMaxWidth()) { DataSection(lib) }
-                }
-            }
-        }
-    }
-}
-
-/** Fila con icono a la izquierda, título, subtítulo y flecha, como en Metrolist. */
-@Composable
-private fun IconTile(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(6.dp), onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(28.dp), tint = cs.onSurfaceVariant)
-            Spacer(Modifier.width(20.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(sub, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-            }
-            Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun StorageDialog(onClose: () -> Unit) {
+fun StoragePage() {
     val cs = MaterialTheme.colorScheme
     val tp = MaterialTheme.typography
     var usage by remember { mutableStateOf<Usage?>(null) }
@@ -139,17 +87,12 @@ private fun StorageDialog(onClose: () -> Unit) {
     val solid = listOf(cs.primary, cs.tertiary, cs.secondary, cs.primary.copy(alpha = 0.6f), cs.tertiary.copy(alpha = 0.6f), cs.secondary.copy(alpha = 0.6f))
     val shapes = listOf(ExpressiveShapes.Cookie9, CircleShape, ExpressiveShapes.Cookie9, CircleShape, ExpressiveShapes.Cookie9, CircleShape)
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(color = cs.surface, shape = RoundedCornerShape(44.dp), modifier = Modifier.width(760.dp).fillMaxHeight(0.9f)) {
-            Column(Modifier.padding(22.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Almacenamiento", style = tp.headlineMedium, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                    FilledTonalIconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Cerrar") }
-                }
-                Spacer(Modifier.height(14.dp))
+    run {
+        run {
+            run {
                 val u = usage
-                if (u == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingShapes() }
-                else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (u == null) Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { LoadingShapes() }
+                else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // Tarjeta principal
                     Surface(color = cs.primaryContainer, shape = RoundedCornerShape(40.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(26.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {

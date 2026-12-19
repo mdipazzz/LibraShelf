@@ -57,9 +57,10 @@ object UiSettings {
 private enum class Section(val label: String, val icon: ImageVector, val blurb: String, val integ: Boolean, val group: String, val brand: String? = null) {
     appearance("Apariencia", Icons.Rounded.Palette, "Colores y detalles visuales", false, "Interfaz"),
     library("Biblioteca", Icons.Rounded.GridView, "Vista, detalle y carpetas de juegos", false, "Interfaz"),
-    storage("Almacenamiento y datos", Icons.Rounded.Storage, "Espacio usado, limpieza, copias de seguridad e importación", false, "Sistema"),
     gamepad("Mandos", Icons.Rounded.Gamepad, "Prueba de botones, sticks y gatillos", false, "Sistema"),
     updates("Actualizaciones", Icons.Rounded.SystemUpdate, "Buscar y instalar nuevas versiones", false, "Sistema"),
+    storage("Almacenamiento", Icons.Rounded.Storage, "Espacio usado y limpieza de datos", false, "Almacenamiento y datos"),
+    backup("Copia de seguridad e importación", Icons.Rounded.SettingsBackupRestore, "Haz una copia de seguridad de tu biblioteca o impórtala desde otras aplicaciones", false, "Almacenamiento y datos"),
     // Cuenta y bibliotecas (tiendas de las que importas tus juegos).
     steam("Steam", Icons.Rounded.ManageAccounts, "Cuenta, inicio de sesión y sincronización", false, "Cuenta", "steam"),
     epic("Epic Games", Icons.Rounded.SportsEsports, "Importar juegos instalados de Epic", false, "Cuenta", "epicgames"),
@@ -168,7 +169,8 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                                     Section.discord -> DiscordSettings(lib)
                                     Section.playnite -> PlayniteSection(lib)
                                     Section.emulation -> EmulationSection(lib)
-                                    Section.storage -> { StorageTile(); DataSection(lib) }
+                                    Section.storage -> StoragePage()
+                                    Section.backup -> DataSection(lib)
                                     Section.gamepad -> GamepadSection()
                                     Section.updates -> UpdatesSection()
                                 }
