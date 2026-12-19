@@ -15,6 +15,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.*
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -223,10 +224,15 @@ object Discord {
 /** Engancha la biblioteca con Discord: cada cambio de juego en ejecución actualiza el estado. */
 @Composable
 fun DiscordEffect(lib: Library) {
-    // Al abrir la app, deja subidas a Discord las imágenes que falten (las ya enviadas no se repiten).
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(8000)
-        if (Discord.enabled) DiscordImages.prewarm(lib.games.mapNotNull { Discord.localToUpload(it) })
+    // Deja subidas a Discord las imágenes que falten: al abrir la app y cada vez que se importan o añaden juegos o cambia una portada/icono.
+    // Las ya enviadas no se repiten.
+    LaunchedEffect(lib) {
+        var first = true
+        snapshotFlow { lib.games.map { Triple(it.id, it.coverPath, it.iconPath) } }.collectLatest {
+            kotlinx.coroutines.delay(if (first) 8000 else 4000)
+            first = false
+            if (Discord.enabled) DiscordImages.prewarm(lib.games.mapNotNull { Discord.localToUpload(it) })
+        }
     }
     LaunchedEffect(lib) {
         snapshotFlow {
@@ -412,8 +418,11 @@ fun DiscordSettings(lib: Library) {
         Text(DiscordImages.status, style = MaterialTheme.typography.bodySmall, color = cs.primary, modifier = Modifier.segBreak().padding(horizontal = 8.dp))
     if (Discord.enabled && Discord.status.isNotBlank())
         Text(Discord.status, style = MaterialTheme.typography.bodyMedium, color = cs.primary, modifier = Modifier.segBreak().padding(horizontal = 8.dp))
-    Text("Discord de escritorio debe estar abierto. Si un juego ya muestra su propio estado en Discord, desactívalo en su editor (pestaña Usuario).",
+    Text("Discord de escritorio debe estar abierto. Si un juego ya muestra su propio estado en Discord, añádelo en Exclusiones, más abajo.",
         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.segBreak().padding(horizontal = 8.dp))
+
+    SettingsLabel("Exclusiones")
+    DiscordExclusions(lib)
 
     SettingsLabel("Avanzado")
     SwitchTile("Modo avanzado", "Muestra plantillas de actividad y botones con enlaces personalizados", adv) { Discord.setPref("adv", if (it) "1" else "0") }
@@ -427,6 +436,36 @@ fun DiscordSettings(lib: Library) {
         DcEdit("Estado", "state", "{achievements}", sample)
         DcButton("1", sample)
         DcButton("2", sample)
+    }
+}
+
+/** Juegos que no se muestran en Discord (por ejemplo los que ya traen su propio Rich Presence). */
+@Composable
+private fun DiscordExclusions(lib: Library) {
+    val cs = MaterialTheme.colorScheme
+    var rev by remember { mutableStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    val excluded = remember(rev, lib.games) { lib.games.filter { Discord.isSkipped(it.id) } }
+    val shown = if (query.isBlank()) excluded
+        else lib.games.filter { it.name.contains(query, true) }.sortedBy { it.name.lowercase() }.take(30)
+    Text("Los juegos excluidos no aparecen en tu perfil de Discord al abrirlos. Úsalo para los que ya muestran su propio estado.",
+        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.segBreak().padding(horizontal = 8.dp))
+    OutlinedTextField(
+        query, { query = it }, singleLine = true, label = { Text("Buscar un juego para excluir") },
+        modifier = Modifier.segBreak().fillMaxWidth(),
+    )
+    if (shown.isEmpty()) Text(
+        if (query.isBlank()) "No hay juegos excluidos." else "Ningún juego coincide.",
+        style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.segBreak().padding(horizontal = 8.dp),
+    )
+    shown.forEach { g ->
+        val on = remember(rev, g.id) { Discord.isSkipped(g.id) }
+        SwitchTile(g.name, if (on) "Excluido de Discord" else "Se muestra en Discord", on) {
+            Discord.setSkipped(g.id, it); rev++; Discord.forceResend()
+        }
+    }
+    if (excluded.isNotEmpty()) FilledTonalButton(onClick = { excluded.forEach { Discord.setSkipped(it.id, false) }; rev++; Discord.forceResend() }, modifier = Modifier.segBreak()) {
+        Text("Quitar todas las exclusiones")
     }
 }
 
@@ -489,12 +528,13 @@ object DiscordImages {
         busy += k
         status = "Subiendo imagen a catbox.moe…"
         scope.launch {
+            val t0 = System.currentTimeMillis()
             val u = upload(f)
             busy -= k
             if (u == null) failed[k] = System.currentTimeMillis()
             else {
                 remember(k, u)
-                status = "Imagen subida: ${u.first}"
+                status = "Imagen subida en ${(System.currentTimeMillis() - t0) / 1000} s: ${u.first}"
                 Discord.forceResend()
             }
         }
