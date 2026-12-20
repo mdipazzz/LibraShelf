@@ -242,6 +242,48 @@ static void deleteSoon(const std::wstring& dir) {
     ShellExecuteW(nullptr, L"open", L"cmd.exe", (L"/c \"" + bat + L"\"").c_str(), nullptr, SW_HIDE);
 }
 
+// Busca la carpeta de datos como lo hace la app: LIBRASHELF_DB, o librashelf.db (hasta 3 niveles) en %APPDATA% y %LOCALAPPDATA%, o ~\\.librashelf.
+static bool findDbRec(const fs::path& d, int depth, fs::path& out) {
+    std::error_code ec;
+    for (fs::directory_iterator it(d, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (it->is_regular_file(e2) && _wcsicmp(it->path().filename().c_str(), L"librashelf.db") == 0) { out = it->path(); return true; }
+    }
+    if (depth >= 3) return false;
+    for (fs::directory_iterator it(d, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (it->is_directory(e2) && findDbRec(it->path(), depth + 1, out)) return true;
+    }
+    return false;
+}
+
+// Borra solo lo que LibraShelf crea dentro de su carpeta de datos (nunca la carpeta entera, por si es %APPDATA% o similar).
+static void removeAppData() {
+    std::error_code ec;
+    fs::path db;
+    wchar_t buf[MAX_PATH * 2];
+    DWORD n = GetEnvironmentVariableW(L"LIBRASHELF_DB", buf, MAX_PATH * 2);
+    if (n > 0 && n < MAX_PATH * 2 && fs::exists(buf, ec)) db = buf;
+    if (db.empty()) {
+        for (const wchar_t* v : {L"APPDATA", L"LOCALAPPDATA"}) {
+            n = GetEnvironmentVariableW(v, buf, MAX_PATH * 2);
+            if (n > 0 && n < MAX_PATH * 2 && findDbRec(buf, 0, db)) break;
+        }
+    }
+    fs::path dir = !db.empty() ? db.parent_path() : fs::path(expand(L"%USERPROFILE%\\.librashelf"));
+    if (dir.empty() || !fs::is_directory(dir, ec)) return;
+    static const wchar_t* names[] = {
+        L"librashelf.db", L"librashelf.db-wal", L"librashelf.db-shm", L"librashelf.db-journal", L"librashelf.db.bak-compose",
+        L"meta", L"screenshots", L"achievements", L"ra", L"launch_logs", L"mod_backups", L"mod_disabled", L"steamcmd_content",
+        L"discord_images.json", L"game_links.json", L"backups", L"auto_backups", L"prefs.json", L"settings.json", L"update"};
+    for (auto nm : names) fs::remove_all(dir / nm, ec);
+    for (auto& e : fs::directory_iterator(dir, ec)) {
+        std::wstring f = e.path().filename().wstring();
+        if (f.rfind(L"mod_tmp", 0) == 0) fs::remove_all(e.path(), ec);
+    }
+    fs::remove(dir, ec); // solo si quedó vacía
+}
+
 static bool doUninstall(const std::wstring& dir, bool removeData, std::wstring& err) {
     post(T(L"Cerrando LibraShelf…", L"Closing LibraShelf…"), 0.1f);
     runCapture(L"taskkill /f /im " APP_EXE, [](const std::string&) {});
@@ -250,7 +292,7 @@ static bool doUninstall(const std::wstring& dir, bool removeData, std::wstring& 
     post(T(L"Quitando accesos directos…", L"Removing shortcuts…"), 0.4f);
     DeleteFileW(startMenuLnk().c_str()); DeleteFileW(desktopLnk().c_str());
     RegDeleteTreeW(HKEY_CURRENT_USER, UNINSTALL_KEY);
-    if (removeData) { post(T(L"Borrando ajustes y datos…", L"Removing settings and data…"), 0.65f); fs::remove_all(fs::path(expand(DATA_DIR)), ec); }
+    if (removeData) { post(T(L"Borrando ajustes y datos…", L"Removing settings and data…"), 0.65f); removeAppData(); }
     post(T(L"Borrando archivos…", L"Removing files…"), 0.85f);
     // todo menos este mismo exe, que se borra al salir
     for (auto& e : fs::directory_iterator(dir, ec)) { if (_wcsicmp(e.path().filename().c_str(), L"Uninstall.exe") != 0) fs::remove_all(e.path(), ec); }
@@ -286,7 +328,7 @@ static void layout() {
     auto add = [&](int id, Kind k, int x, int y, int w, int h, std::wstring t, bool chk = false, bool en = true) {
         Ctl c; c.id = id; c.kind = k; c.r = {S(x), S(y), S(x + w), S(y + h)}; c.text = t; c.checked = chk; c.enabled = en; g_ctl.push_back(c); };
     if (g_mode == M_UNINSTALL) {
-        add(ID_DATA, K_CHECK, 24, 130, 500, 24, T(L"Borrar también ajustes, descargas y datos en caché", L"Also remove settings, downloads, and cached data"));
+        add(ID_DATA, K_CHECK, 24, 130, 500, 24, T(L"Borrar también mi biblioteca, ajustes y datos (no se puede deshacer)", L"Also delete my library, settings and data (cannot be undone)"));
         add(ID_CANCEL, K_SECOND, W - 24 - 120 - 12 - 120, 332, 120, 40, T(L"Cancelar", L"Cancel"));
         add(ID_PRIMARY, K_PRIMARY, W - 24 - 120, 332, 120, 40, T(L"Desinstalar", L"Uninstall"));
     } else {

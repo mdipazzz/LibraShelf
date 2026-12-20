@@ -285,11 +285,11 @@ object Playnite {
                 val base = tmpG.copy(
                     source = src, steamAppId = steamId,
                     coverPath = cover, heroPath = hero, iconPath = icon,
-                    description = (d["Description"] as? String).orEmpty(),
+                    description = (d["Description"] as? String).orEmpty().trim(),
                     developer = ids(d["DeveloperIds"], companies).joinToString(", "),
                     publisher = ids(d["PublisherIds"], companies).joinToString(", "),
                     releaseDate = releaseMs(d["ReleaseDate"]),
-                    genres = ids(d["GenreIds"], genres), tags = ids(d["TagIds"], tags),
+                    genres = ids(d["GenreIds"], genres), tags = TagClean.clean(ids(d["TagIds"], tags)),
                     favorite = d["Favorite"] == true,
                     installed = d["IsInstalled"] == true,
                     playSeconds = num(d["Playtime"]) ?: 0L,
@@ -299,12 +299,16 @@ object Playnite {
                     rating = score / 20,
                     collections = ids(d["CategoryIds"], cats),
                 )
+                val links = list(d["Links"]).filterIsInstance<Map<String, Any?>>().mapNotNull { l ->
+                    val u = (l["Url"] as? String)?.trim().orEmpty(); if (u.isEmpty()) null else ((l["Name"] as? String)?.trim()?.ifEmpty { null } ?: u) to u
+                }
                 val key = Duplicates.key(name)
                 val twin = if (key.isEmpty()) null else lib.games.firstOrNull {
                     Duplicates.key(it.name) == key && (src != GameSource.steam || it.steamAppId == null || it.steamAppId == steamId)
                 }
                 if (twin == null) {
                     lib.add(base); added++
+                    GameLinks.add(base.id, links)
                 } else {
                     // Ya estaba: se completa con lo de Playnite sin pisar lo que ya tengas.
                     lib.update(twin.copy(
@@ -324,9 +328,11 @@ object Playnite {
                         installDir = twin.installDir ?: base.installDir,
                     ))
                     updated++
+                    GameLinks.add(twin.id, links)
                 }
             }.onFailure { skipped++ }
         }
+        GameLinks.save()
         val msg = buildString {
             append("$added juegos nuevos, $updated actualizados")
             if (skipped > 0) append(", $skipped omitidos")
@@ -336,4 +342,23 @@ object Playnite {
         }
         Result(added, updated, skipped, games.size, msg)
     }
+}
+
+/** Playnite trae etiquetas de PCGamingWiki/Wikipedia con prefijos entre corchetes ([People], [Category]…): se limpian para no llenar la ficha. */
+object TagClean {
+    private val drop = setOf("people", "category", "categories", "series", "monetization", "microtransactions", "wikipedia")
+    fun clean(tags: List<String>): List<String> = tags.mapNotNull { raw ->
+        var t = raw.trim()
+        // Quita un ")" o "]" final sobrante (llegan así de la wiki), sin tocar los emparejados.
+        if (t.count { it == ')' } > t.count { it == '(' } && t.endsWith(")")) t = t.dropLast(1).trim()
+        val m = Regex("^\\[([^\\]]+)\\]\\s*(.*)$").find(t)
+        if (m != null) {
+            val k = m.groupValues[1].lowercase(); val rest = m.groupValues[2].trim()
+            when {
+                k in drop || rest.isEmpty() -> return@mapNotNull null
+                k == "game engine" -> "Motor: $rest"
+                else -> rest
+            }
+        } else t
+    }.map { it.trim() }.filter { it.isNotEmpty() && it.length <= 60 }.distinctBy { it.lowercase() }
 }

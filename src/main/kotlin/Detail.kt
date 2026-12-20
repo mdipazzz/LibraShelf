@@ -150,9 +150,9 @@ fun Detail(lib: Library, game: Game, modifier: Modifier = Modifier) {
                 Column(Modifier.padding(horizontal = 28.dp)) {
                     Spacer(Modifier.height(22.dp))
                     Reveal(game.id, 40) { ActionRow(lib, game) }
-                    if (game.steamAppId != null) {
+                    if ((game.steamAppId != null && UiSettings.storeLinks) || GameLinks.get(game.id).isNotEmpty()) {
                         Spacer(Modifier.height(16.dp))
-                        if (UiSettings.storeLinks) Reveal(game.id, 90) { StoreLinks(game.steamAppId) }
+                        Reveal(game.id, 90) { StoreLinks(if (UiSettings.storeLinks) game.steamAppId else null, game.id) }
                     }
                     Spacer(Modifier.height(28.dp))
                     Reveal(game.id, 140) { AboutRow(lib, game, wide) }
@@ -177,9 +177,9 @@ fun DetailPanel(lib: Library, game: Game, onClose: () -> Unit, modifier: Modifie
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     Spacer(Modifier.height(18.dp))
                     Reveal(game.id, 40) { ActionRow(lib, game, compact = true) }
-                    if (game.steamAppId != null && UiSettings.storeLinks) {
+                    if ((game.steamAppId != null && UiSettings.storeLinks) || GameLinks.get(game.id).isNotEmpty()) {
                         Spacer(Modifier.height(14.dp))
-                        Reveal(game.id, 90) { StoreLinks(game.steamAppId) }
+                        Reveal(game.id, 90) { StoreLinks(if (UiSettings.storeLinks) game.steamAppId else null, game.id) }
                     }
                     Spacer(Modifier.height(22.dp))
                     Reveal(game.id, 140) { AboutRow(lib, game, wide = false) }
@@ -466,9 +466,9 @@ private fun Stat(icon: ImageVector?, label: String, value: String, onClick: (() 
 }
 
 @Composable
-private fun StoreLinks(appId: Int) {
+private fun StoreLinks(appId: Int?, gameId: String) {
     val cs = MaterialTheme.colorScheme
-    val links = listOf(
+    val steam = if (appId == null) emptyList() else listOf(
         "Página de la tienda" to "https://store.steampowered.com/app/$appId",
         "Centro de la comunidad" to "https://steamcommunity.com/app/$appId",
         "Tienda de puntos" to "https://store.steampowered.com/points/shop/app/$appId",
@@ -476,7 +476,14 @@ private fun StoreLinks(appId: Int) {
         "Guías" to "https://steamcommunity.com/app/$appId/guides/",
         "Soporte" to "https://help.steampowered.com/wizard/HelpWithGame/?appid=$appId",
     )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Los enlaces extra (p. ej. los de Playnite) salen junto a los de Steam.
+    val links = steam + GameLinks.get(gameId)
+    // Una sola fila con desplazamiento horizontal (rueda del ratón o arrastre con Shift) para que no se amontonen si son muchos.
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    Row(
+        Modifier.fillMaxWidth().hScroll(scroll),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         links.forEach { (label, url) ->
             AssistChip(
                 onClick = { openUrl(url) },
@@ -532,9 +539,9 @@ private fun AboutRow(lib: Library, game: Game, wide: Boolean) {
                                 .clip(RoundedCornerShape(topEnd = 28.dp, bottomStart = 28.dp, bottomEnd = 28.dp))
                                 .background(cs.surfaceContainerHigh).padding(24.dp),
                         ) {
-                            Text(
+                            ExpandableText(
                                 if (game.description.isBlank()) "Sin descripción todavía." else game.description,
-                                style = MaterialTheme.typography.bodyLarge, color = cs.onSurface,
+                                style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, key = game.id,
                             )
                             AboutDetails(game)
                         }
@@ -747,7 +754,7 @@ private fun releaseText(v: Any?): String? = when (v) {
 private fun AboutDetails(game: Game) {
     val cs = MaterialTheme.colorScheme
     // Desarrollador, editor, lanzamiento y mando se muestran abajo, con el resto de datos; los logros de Steam ya tienen su tarjeta.
-    val shown = game.tags.filter { tagGroup(it) != "Mando" && "logros" !in it.lowercase() }
+    val shown = TagClean.clean(game.tags).filter { tagGroup(it) != "Mando" && "logros" !in it.lowercase() }
     if (shown.isEmpty()) return
     Spacer(Modifier.height(18.dp))
     androidx.compose.material3.HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
@@ -759,14 +766,17 @@ private fun AboutDetails(game: Game) {
             groups.forEach { (g, list) ->
                 Row(verticalAlignment = Alignment.Top) {
                     Text(g, style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.width(84.dp).padding(top = 2.dp))
+                    var all by remember(game.id, g) { mutableStateOf(false) }
+                    val visible = if (all || list.size <= 10) list else list.take(8)
                     FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        list.forEach { t ->
+                        visible.forEach { t ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(tagIcon(t), null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
                                 Spacer(Modifier.width(6.dp))
-                                Text(t, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+                                Text(t, style = MaterialTheme.typography.bodySmall, color = cs.onSurface, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                         }
+                        if (list.size > 10) TextButton(onClick = { all = !all }) { Text(if (all) "Mostrar menos" else "Mostrar ${list.size - 8} más") }
                     }
                 }
             }
