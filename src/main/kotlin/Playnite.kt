@@ -299,6 +299,10 @@ object Playnite {
                     rating = score / 20,
                     collections = ids(d["CategoryIds"], cats),
                 )
+                val extra = GameExtras.Extra(
+                    (d["Version"] as? String).orEmpty().trim(), (d["Manual"] as? String).orEmpty().trim(),
+                    (d["Added"] as? DateMs)?.ms?.takeIf { it > 0 },
+                )
                 val links = list(d["Links"]).filterIsInstance<Map<String, Any?>>().mapNotNull { l ->
                     val u = (l["Url"] as? String)?.trim().orEmpty(); if (u.isEmpty()) null else ((l["Name"] as? String)?.trim()?.ifEmpty { null } ?: u) to u
                 }
@@ -308,7 +312,7 @@ object Playnite {
                 }
                 if (twin == null) {
                     lib.add(base); added++
-                    GameLinks.add(base.id, links)
+                    GameLinks.add(base.id, links); GameExtras.fill(base.id, extra)
                 } else {
                     // Ya estaba: se completa con lo de Playnite sin pisar lo que ya tengas.
                     lib.update(twin.copy(
@@ -328,11 +332,11 @@ object Playnite {
                         installDir = twin.installDir ?: base.installDir,
                     ))
                     updated++
-                    GameLinks.add(twin.id, links)
+                    GameLinks.add(twin.id, links); GameExtras.fill(twin.id, extra)
                 }
             }.onFailure { skipped++ }
         }
-        GameLinks.save()
+        GameLinks.save(); GameExtras.save()
         val msg = buildString {
             append("$added juegos nuevos, $updated actualizados")
             if (skipped > 0) append(", $skipped omitidos")

@@ -41,6 +41,17 @@ object GameLinks {
         map()[gameId] = merged
     }
 
+    /** Sustituye los enlaces de un juego (los vacíos se descartan; sin esquema se asume https) y guarda. */
+    @Synchronized
+    fun set(gameId: String, links: List<Pair<String, String>>) {
+        val clean = links.mapNotNull { (n, u) ->
+            val url = u.trim().let { if (it.isEmpty()) "" else if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(it)) it else "https://$it" }
+            if (url.isEmpty() || !url.startsWith("http", true)) null else (n.trim().ifEmpty { url }) to url
+        }
+        if (clean.isEmpty()) map().remove(gameId) else map()[gameId] = clean
+        save()
+    }
+
     @Synchronized
     fun remove(gameId: String) { if (map().remove(gameId) != null) save() }
 

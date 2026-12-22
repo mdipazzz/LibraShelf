@@ -364,20 +364,12 @@ private fun AddFab(lib: Library, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     Box(modifier) {
         FloatingActionButton(onClick = { menu = true }, shape = RoundedCornerShape(20.dp), containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) { Icon(Icons.Rounded.Add, "Añadir juego") }
-        DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(20.dp)) {
-            DropdownMenuItem(
-                text = { Text("Añadir juego manual") }, leadingIcon = { Icon(Icons.Rounded.Folder, null) },
-                onClick = { menu = false; addGame(lib) },
-            )
-            DropdownMenuItem(
-                text = { Text("Añadir juego de tienda") }, leadingIcon = { Icon(Icons.Rounded.Store, null) },
-                onClick = { menu = false; lib.settingsIntegrations = true; lib.settingsOpen = true },
-            )
-            DropdownMenuItem(
-                text = { Text("Añadir juego emulado") }, leadingIcon = { Icon(Icons.Rounded.VideogameAsset, null) },
-                onClick = { menu = false; lib.addingEmu = true },
-            )
-        }
+        AddGameMenu(
+            menu, { menu = false },
+            onManual = { menu = false; addGame(lib) },
+            onStore = { menu = false; lib.settingsIntegrations = true; lib.settingsOpen = true },
+            onEmu = { menu = false; lib.addingEmu = true },
+        )
     }
 }
 

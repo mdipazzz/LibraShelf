@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,7 +50,7 @@ private fun parseDate(s: String): Long? = runCatching {
     LocalDate.parse(s.trim(), dateFmt).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 }.getOrNull()
 
-private enum class EdTab(val label: String) { general("General"), media("Multimedia"), user("Usuario"), install("Instalación") }
+private enum class EdTab(val label: String) { general("General"), media("Multimedia"), user("Usuario"), advanced("Avanzado"), links("Enlaces"), install("Instalación") }
 
 /** Campo de fecha dd/mm/aaaa con botón de calendario. */
 @Composable
@@ -182,6 +183,12 @@ fun GameEditor(lib: Library, game: Game?, onClose: () -> Unit) {
     var pickerKind by remember { mutableStateOf<ArtKind?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var dcSkip by remember { mutableStateOf(Discord.isSkipped(g0.id)) }
+    val ex0 = remember(g0.id) { GameExtras.get(g0.id) }
+    var version by remember { mutableStateOf(ex0.version) }
+    var manual by remember { mutableStateOf(ex0.manual) }
+    var addedOn by remember { mutableStateOf(fmtDate(ex0.added)) }
+    val timesPlayed = remember(g0.id) { if (isNew) 0 else runCatching { Db.loadSessions().count { it.gameId == g0.id } }.getOrDefault(0) }
+    val links = remember(g0.id) { mutableStateListOf<Pair<String, String>>().apply { addAll(GameLinks.get(g0.id)) } }
 
     // El tamaño sigue al de la ventana principal (≈90 % de ancho, 93 % de alto).
     val winInfo = androidx.compose.ui.platform.LocalWindowInfo.current
@@ -213,6 +220,8 @@ fun GameEditor(lib: Library, game: Game?, onClose: () -> Unit) {
             steamAppId = if (isSteam) cur.steamAppId else appId.trim().toIntOrNull(),
         )
         Discord.setSkipped(updated.id, dcSkip)
+        GameExtras.set(updated.id, GameExtras.Extra(version.trim(), manual.trim(), parseDate(addedOn)))
+        GameLinks.set(updated.id, links.toList())
         if (isNew) lib.add(updated) else lib.update(updated)
         onClose()
     }
@@ -400,6 +409,62 @@ fun GameEditor(lib: Library, game: Game?, onClose: () -> Unit) {
                                     error = if (release.isNotBlank() && parseDate(release) == null) "Formato dd/mm/aaaa" else null)
                                 SwitchRow(Icons.Rounded.Favorite, "Favorito", favorite) { favorite = it }
                                 SwitchRow(Icons.Rounded.DownloadDone, "Instalado", installed) { installed = it }
+                            }
+                        }
+
+                        EdTab.advanced -> {
+                            EdCard(Icons.Rounded.History, "Actividad") {
+                                DateField("Última partida", lastPlayed, { lastPlayed = it }, Icons.Rounded.History,
+                                    error = if (lastPlayed.isNotBlank() && parseDate(lastPlayed) == null) "Formato dd/mm/aaaa" else null)
+                                Two(
+                                    { Field("Horas jugadas", hours, { hours = it }, icon = Icons.Rounded.HourglassBottom, keyboardNumbers = true) },
+                                    { Field("Minutos", minutes, { minutes = it }, icon = Icons.Rounded.Schedule, keyboardNumbers = true) },
+                                )
+                                Text("Veces jugado: $timesPlayed  ·  Total: ${(hours.toLongOrNull() ?: 0) * 60 + (minutes.toLongOrNull() ?: 0)} minutos",
+                                    style = tp.bodyMedium, color = cs.onSurfaceVariant)
+                            }
+                            EdCard(Icons.Rounded.Info, "Datos del juego") {
+                                Two(
+                                    { Field("Versión", version, { version = it }, icon = Icons.Rounded.Tag, hint = "Sin definir") },
+                                    { DateField("Añadido el", addedOn, { addedOn = it }, Icons.Rounded.Event, error = if (addedOn.isNotBlank() && parseDate(addedOn) == null) "Formato dd/mm/aaaa" else null) },
+                                )
+                                Field("Manual", manual, { manual = it }, icon = Icons.Rounded.MenuBook, hint = "Ruta o dirección del manual",
+                                    trailing = {
+                                        Row {
+                                            IconButton(onClick = { pickFile("Elige el manual")?.let { manual = it } }) { Icon(Icons.Rounded.FolderOpen, "Examinar") }
+                                            if (manual.startsWith("http", true) || manual.isNotBlank() && java.io.File(manual).exists()) IconButton(onClick = {
+                                                runCatching { if (manual.startsWith("http", true)) java.awt.Desktop.getDesktop().browse(java.net.URI(manual)) else java.awt.Desktop.getDesktop().open(java.io.File(manual)) }
+                                            }) { Icon(Icons.Rounded.OpenInNew, "Abrir") }
+                                        }
+                                    })
+                                SwitchRow(Icons.Rounded.Favorite, "Favorito", favorite) { favorite = it }
+                            }
+                            EdCard(Icons.Rounded.Notes, "Notas") {
+                                Field("Notas", notes, { notes = it }, icon = Icons.Rounded.StickyNote2, lines = 6)
+                            }
+                            EdCard(Icons.Rounded.Fingerprint, "Identificación") {
+                                Text("Id del juego", style = tp.labelMedium, color = cs.onSurfaceVariant)
+                                SelectionContainer { Text(g0.id, style = tp.bodyMedium) }
+                                Text("Biblioteca: ${g0.source.label}", style = tp.bodyMedium)
+                            }
+                        }
+
+                        EdTab.links -> {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                FilledTonalButton(onClick = { links.add("" to "") }) {
+                                    Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Agregar enlace")
+                                }
+                                Text("Salen como botones junto a los de Steam en el detalle del juego.", style = tp.bodySmall, color = cs.onSurfaceVariant)
+                            }
+                            if (links.isEmpty()) Text("Aún no hay enlaces.", style = tp.bodyMedium, color = cs.onSurfaceVariant)
+                            links.forEachIndexed { i, (n, u) ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Field("Nombre", n, { links[i] = it to u }, Modifier.weight(0.35f), icon = Icons.Rounded.Label)
+                                    Field("Dirección", u, { links[i] = n to it }, Modifier.weight(0.65f), icon = Icons.Rounded.Link, hint = "https://…")
+                                    IconButton(enabled = i > 0, onClick = { val t = links.removeAt(i); links.add(i - 1, t) }) { Icon(Icons.Rounded.KeyboardArrowUp, "Subir") }
+                                    IconButton(enabled = i < links.lastIndex, onClick = { val t = links.removeAt(i); links.add(i + 1, t) }) { Icon(Icons.Rounded.KeyboardArrowDown, "Bajar") }
+                                    IconButton(onClick = { links.removeAt(i) }) { Icon(Icons.Rounded.Close, "Quitar") }
+                                }
                             }
                         }
 
