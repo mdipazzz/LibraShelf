@@ -24,6 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +44,16 @@ fun FloatingBar(lib: Library, modifier: Modifier = Modifier) {
         modifier = modifier.shadow(12.dp, CircleShape, clip = false),
     ) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            BarButton(Icons.Rounded.Add) { addGame(lib) }
+            Box {
+                var menu by remember { mutableStateOf(false) }
+                BarButton(Icons.Rounded.Add) { menu = true }
+                AddGameMenu(
+                    menu, { menu = false },
+                    onManual = { menu = false; addGame(lib) },
+                    onStore = { menu = false; lib.settingsIntegrations = true; lib.settingsOpen = true },
+                    onEmu = { menu = false; lib.addingEmu = true },
+                )
+            }
             BarButton(Icons.Rounded.Download) { lib.downloadsOpen = true }
             BarButton(Icons.Rounded.Casino) { lib.randomGame() }
         }

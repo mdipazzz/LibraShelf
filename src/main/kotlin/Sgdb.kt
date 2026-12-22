@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.window.Dialog
@@ -141,12 +143,12 @@ fun ArtworkPickerDialog(lib: Library, game: Game, onDismiss: () -> Unit, initial
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     var kind by remember { mutableStateOf(initialKind) }
-    var keyEdit by remember { mutableStateOf(Sgdb.apiKey.isBlank()) }
-    var keyText by remember { mutableStateOf(Sgdb.apiKey) }
     var items by remember { mutableStateOf<List<SgdbImage>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(notice) { if (notice != null) { kotlinx.coroutines.delay(3000); notice = null } }
 
     // Mismo tamaño que el editor: ≈90 % del ancho y 93 % del alto de la ventana.
     val winInfo = androidx.compose.ui.platform.LocalWindowInfo.current
@@ -154,8 +156,7 @@ fun ArtworkPickerDialog(lib: Library, game: Game, onDismiss: () -> Unit, initial
     val winW = with(density) { winInfo.containerSize.width.toDp() }
     val winH = with(density) { winInfo.containerSize.height.toDp() }
 
-    LaunchedEffect(kind, reload, keyEdit) {
-        if (keyEdit) return@LaunchedEffect
+    LaunchedEffect(kind, reload) {
         items = null; error = null
         runCatching { Sgdb.images(game, kind) }
             .onSuccess { r -> r.onSuccess { items = it }.onFailure { error = it.message } }
@@ -170,23 +171,10 @@ fun ArtworkPickerDialog(lib: Library, game: Game, onDismiss: () -> Unit, initial
             Column(Modifier.padding(28.dp, 22.dp, 28.dp, 18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Artwork · ${game.name}", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f), maxLines = 1)
-                    TextButton(onClick = { keyEdit = !keyEdit }) { Text("API key") }
-                    TextButton(onClick = onDismiss) { Text("Cerrar") }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "Cerrar") }
                 }
                 Spacer(Modifier.height(12.dp))
-                if (keyEdit) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Pega tu API key de SteamGridDB (steamgriddb.com → Preferencias → API).", color = cs.onSurfaceVariant)
-                        OutlinedTextField(keyText, { keyText = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(28.dp), label = { Text("API key") })
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { Sgdb.apiKey = keyText; keyEdit = Sgdb.apiKey.isBlank(); reload++ }) { Text("Guardar") }
-                            TextButton(onClick = {
-                                runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI("https://www.steamgriddb.com/profile/preferences/api")) }
-                            }) { Text("Abrir página de la key") }
-                        }
-                    }
-                } else {
+                run {
                     ConnectedButtonGroup(ArtKind.entries.toList(), kind, { it.label }, { kind = it })
                     Spacer(Modifier.height(12.dp))
                     error?.let { Text(it, color = cs.error) }
@@ -209,8 +197,7 @@ fun ArtworkPickerDialog(lib: Library, game: Game, onDismiss: () -> Unit, initial
                                             scope.launch {
                                                 val ok = runCatching { lib.applyArtwork(game, kind, img) }.getOrDefault(false)
                                                 busy = false
-                                                lib.message = if (ok) "${kind.label.dropLast(1)} aplicada." else "No se pudo descargar la imagen."
-                                                if (ok) onDismiss()
+                                                notice = if (ok) "Descarga terminada: ${kind.label.dropLast(1).lowercase()} aplicada." else "No se pudo descargar la imagen."
                                             }
                                         },
                                 ) {
@@ -227,6 +214,11 @@ fun ArtworkPickerDialog(lib: Library, game: Game, onDismiss: () -> Unit, initial
                         }
                     }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                    notice?.let { n ->
+                        Surface(color = cs.inverseSurface, shape = RoundedCornerShape(16.dp), modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)) {
+                            Text(n, Modifier.padding(horizontal = 18.dp, vertical = 10.dp), color = cs.inverseOnSurface, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
             }
         }

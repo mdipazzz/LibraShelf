@@ -23,7 +23,15 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 
 /** Metadatos automáticos: imágenes desde SteamGridDB y datos (descripción, desarrollador, editor, géneros) desde IGDB. */
+enum class MetaPart(val label: String) { cover("Portada"), hero("Banner"), logo("Logo"), icon("Icono"), info("Datos (IGDB)") }
+
 object Metadata {
+    /** Lo que se descarga al completar la biblioteca (se recuerda). */
+    var parts by mutableStateOf(Prefs.strList("meta_parts").mapNotNull { n -> MetaPart.entries.firstOrNull { it.name == n } }.toSet().ifEmpty { MetaPart.entries.toSet() })
+    fun setParts(v: Set<MetaPart>) { parts = v; Prefs.put("meta_parts", v.map { it.name }) }
+    val sgdbReady get() = sgdbKey.isNotBlank()
+    val igdbReady get() = igdbId.isNotBlank() && igdbSecret.isNotBlank()
+
     var status by mutableStateOf("")
     var running by mutableStateOf(false)
     private val http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(java.time.Duration.ofSeconds(15)).build()
@@ -95,23 +103,23 @@ object Metadata {
     }
 
     /** Completa lo que falte de un juego (o todo si [overwrite]). Devuelve un resumen. */
-    suspend fun fill(lib: Library, id: String, overwrite: Boolean = false): String = withContext(Dispatchers.IO) {
+    suspend fun fill(lib: Library, id: String, overwrite: Boolean = false, what: Set<MetaPart> = MetaPart.entries.toSet()): String = withContext(Dispatchers.IO) {
         var g = lib.byId(id) ?: return@withContext "Juego no encontrado."
         val done = mutableListOf<String>(); val errs = mutableListOf<String>()
-        if (sgdbKey.isNotBlank()) {
+        if (sgdbKey.isNotBlank() && what.any { it != MetaPart.info }) {
             runCatching {
                 val sid = sgdbId(g)
                 if (sid == null) errs += "SteamGridDB no encontró «${g.name}»"
                 else {
                     fun need(cur: String?) = overwrite || cur.isNullOrBlank() || !File(cur).exists() && !cur.startsWith("http")
-                    if (need(g.coverPath)) firstUrl("grids/game/$sid?dimensions=600x900")?.let { u -> download(u, imgFile(g, "cover", u))?.let { g = g.copy(coverPath = it); done += "carátula" } }
-                    if (need(g.heroPath)) firstUrl("heroes/game/$sid")?.let { u -> download(u, imgFile(g, "hero", u))?.let { g = g.copy(heroPath = it); done += "fondo" } }
-                    if (need(g.logoPath)) firstUrl("logos/game/$sid")?.let { u -> download(u, imgFile(g, "logo", u))?.let { g = g.copy(logoPath = it); done += "logo" } }
-                    if (need(g.iconPath)) firstUrl("icons/game/$sid")?.let { u -> download(u, imgFile(g, "icon", u))?.let { g = g.copy(iconPath = it); done += "icono" } }
+                    if (MetaPart.cover in what && need(g.coverPath)) (firstUrl("grids/game/$sid?dimensions=600x900,342x482,660x930&types=static&nsfw=false") ?: firstUrl("grids/game/$sid?types=static&nsfw=false"))?.let { u -> download(u, imgFile(g, "cover", u))?.let { g = g.copy(coverPath = it); done += "carátula" } }
+                    if (MetaPart.hero in what && need(g.heroPath)) firstUrl("heroes/game/$sid?types=static&nsfw=false")?.let { u -> download(u, imgFile(g, "hero", u))?.let { g = g.copy(heroPath = it); done += "fondo" } }
+                    if (MetaPart.logo in what && need(g.logoPath)) firstUrl("logos/game/$sid?types=static&nsfw=false")?.let { u -> download(u, imgFile(g, "logo", u))?.let { g = g.copy(logoPath = it); done += "logo" } }
+                    if (MetaPart.icon in what && need(g.iconPath)) firstUrl("icons/game/$sid?types=static&nsfw=false")?.let { u -> download(u, imgFile(g, "icon", u))?.let { g = g.copy(iconPath = it); done += "icono" } }
                 }
             }.onFailure { errs += "SteamGridDB: ${it.message}" }
         }
-        if (igdbId.isNotBlank() && igdbSecret.isNotBlank()) {
+        if (MetaPart.info in what && igdbId.isNotBlank() && igdbSecret.isNotBlank()) {
             runCatching {
                 val d = igdb(g.name)
                 if (d == null) errs += "IGDB no encontró «${g.name}»"
@@ -131,14 +139,14 @@ object Metadata {
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
     fun fillAsync(lib: Library, id: String) { scope.launch { val m = runCatching { fill(lib, id) }.getOrElse { "Error: ${it.message}" }; withContext(Dispatchers.Main) { lib.message = m } } }
 
-    suspend fun fillAll(lib: Library, overwrite: Boolean) {
+    suspend fun fillAll(lib: Library, overwrite: Boolean, what: Set<MetaPart> = MetaPart.entries.toSet()) {
         if (running) return
         running = true
         try {
             val ids = lib.games.map { it.id }
             ids.forEachIndexed { i, id ->
                 status = "(${i + 1}/${ids.size}) " + lib.byId(id)?.name.orEmpty()
-                runCatching { fill(lib, id, overwrite) }
+                runCatching { fill(lib, id, overwrite, what) }
                 delay(250)
             }
             status = "Listo: ${ids.size} juegos revisados."
@@ -146,38 +154,58 @@ object Metadata {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MetadataDialog(lib: Library, onClose: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    var sg by remember { mutableStateOf(Metadata.sgdbKey) }
-    var iid by remember { mutableStateOf(Metadata.igdbId) }
-    var isec by remember { mutableStateOf(Metadata.igdbSecret) }
     var overwrite by remember { mutableStateOf(false) }
-    fun save() { Metadata.sgdbKey = sg; Metadata.igdbId = iid; Metadata.igdbSecret = isec }
-    Dialog(onDismissRequest = { save(); onClose() }) {
+    val parts = Metadata.parts
+    val needSgdb = parts.any { it != MetaPart.info } && !Metadata.sgdbReady
+    val needIgdb = MetaPart.info in parts && !Metadata.igdbReady
+    Dialog(onDismissRequest = onClose) {
         Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(28.dp), modifier = Modifier.widthIn(max = 560.dp)) {
-            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.AutoAwesome, null, tint = cs.primary)
                     Spacer(Modifier.width(12.dp))
                     Text("Metadatos automáticos", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { save(); onClose() }) { Icon(Icons.Rounded.Close, "Cerrar") }
+                    IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Cerrar") }
                 }
-                Text("SteamGridDB (carátula, fondo, logo, icono) — clave en steamgriddb.com/profile/preferences/api", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                OutlinedTextField(sg, { sg = it }, label = { Text("Clave de SteamGridDB") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
-                Text("IGDB (descripción, desarrollador, editor, géneros) — crea una app en dev.twitch.tv/console", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                OutlinedTextField(iid, { iid = it }, label = { Text("Twitch Client ID") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
-                OutlinedTextField(isec, { isec = it }, label = { Text("Twitch Client Secret") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
+                Text("¿Qué quieres descargar?", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetaPart.entries.forEach { p ->
+                        FilterChip(
+                            selected = p in parts, shape = androidx.compose.foundation.shape.CircleShape, label = { Text(p.label) },
+                            leadingIcon = if (p in parts) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null,
+                            onClick = { Metadata.setParts(if (p in parts) parts - p else parts + p) },
+                        )
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(overwrite, { overwrite = it })
                     Spacer(Modifier.width(12.dp))
                     Text("Reemplazar también lo que ya tienen", style = MaterialTheme.typography.bodyMedium)
                 }
+                if (needSgdb || needIgdb) {
+                    Surface(color = cs.errorContainer, shape = RoundedCornerShape(16.dp)) {
+                        Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                (if (needSgdb) "Falta la clave de SteamGridDB. " else "") + (if (needIgdb) "Faltan las claves de IGDB. " else "") + "Se configuran una sola vez en Integraciones.",
+                                style = MaterialTheme.typography.bodySmall, color = cs.onErrorContainer, modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { onClose(); lib.settingsIntegrations = true; lib.settingsOpen = true }) { Text("Abrir") }
+                        }
+                    }
+                }
                 if (Metadata.status.isNotBlank()) Text(Metadata.status, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                Button(onClick = { save(); scope.launch { Metadata.fillAll(lib, overwrite) } }, enabled = !Metadata.running, modifier = Modifier.align(Alignment.End)) {
-                    if (Metadata.running) LoadingShapes(22.dp) else Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp)); Text("Completar biblioteca")
+                Button(
+                    onClick = { scope.launch { Metadata.fillAll(lib, overwrite, parts) } },
+                    enabled = !Metadata.running && parts.isNotEmpty() && !(needSgdb && parts.all { it != MetaPart.info }) && !(needIgdb && parts == setOf(MetaPart.info)),
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    if (Metadata.running) LoadingShapes(22.dp) else Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp)); Text("Descargar")
                 }
             }
         }
