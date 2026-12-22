@@ -82,14 +82,16 @@ class Library {
 
     fun load() {
         scope.launch {
-            val g = runCatching { Db.loadGames() }.getOrElse { emptyList() }
-            val s = runCatching { Db.loadSessions() }.getOrElse { emptyList() }
+            val teaser = Teaser.enabled
+            val g = if (teaser) Teaser.games() else runCatching { Db.loadGames() }.getOrElse { emptyList() }
+            val s = if (teaser) Teaser.sessions() else runCatching { Db.loadSessions() }.getOrElse { emptyList() }
             withContext(Dispatchers.Main) {
                 games = g
                 sessions = s
                 if (selectedId == null) selectedId = Prefs.str("lastSelected").takeIf { id -> g.any { it.id == id } } ?: g.minByOrNull { it.name.lowercase() }?.id
                 loaded = true
             }
+            if (teaser) return@launch
             if (ScanSettings.onStart && ScanSettings.dirs.isNotEmpty()) {
                 val n = runCatching { scanFolders() }.getOrDefault(0)
                 if (n > 0) withContext(Dispatchers.Main) { message = "Se añadieron $n juegos de tus carpetas." }
@@ -180,7 +182,7 @@ class Library {
 
     // ------------------------------------------------------------ edición
 
-    private fun persist(g: Game) { scope.launch { runCatching { Db.upsert(g) } } }
+    private fun persist(g: Game) { if (Teaser.enabled) return; scope.launch { runCatching { Db.upsert(g) } } }
 
     fun select(id: String) { selectedId = id }
 
@@ -236,7 +238,7 @@ class Library {
         games = games.filterNot { it.id == id }
         sessions = sessions.filterNot { it.gameId == id }
         if (selectedId == id) selectedId = null
-        scope.launch { runCatching { Db.delete(id); Db.deleteSessionsFor(id) } }
+        if (!Teaser.enabled) scope.launch { runCatching { Db.delete(id); Db.deleteSessionsFor(id) } }
     }
 
     /** Fusiona juegos repetidos en [primaryId]: suma horas, une datos y movimientos de sesiones, y quita los demás. */
@@ -277,7 +279,7 @@ class Library {
         sessions = sessions.map { if (it.gameId in ids) it.copy(gameId = primaryId) else it }
         games = games.filterNot { it.id in ids }.map { if (it.id == primaryId) merged else it }
         if (selectedId in ids) selectedId = primaryId
-        scope.launch { runCatching { Db.upsert(merged); ids.forEach { Db.moveSessions(it, primaryId); Db.delete(it) } } }
+        if (!Teaser.enabled) scope.launch { runCatching { Db.upsert(merged); ids.forEach { Db.moveSessions(it, primaryId); Db.delete(it) } } }
     }
 
     /** Pasa al juego siguiente/anterior de la lista visible. */
@@ -304,7 +306,7 @@ class Library {
     /** Inserta sesiones (p. ej. de los juegos de prueba) en memoria y base de datos. */
     fun importSessions(list: List<GameSession>) {
         sessions = (list + sessions).sortedByDescending { it.start }
-        scope.launch { runCatching { list.forEach { Db.addSession(it.gameId, it.start, it.seconds) } } }
+        if (!Teaser.enabled) scope.launch { runCatching { list.forEach { Db.addSession(it.gameId, it.start, it.seconds) } } }
     }
 
     private fun setRunning(id: String, on: Boolean) {
@@ -318,7 +320,7 @@ class Library {
     private fun recordSession(id: String, startMs: Long, seconds: Long) {
         if (seconds >= 10) {
             sessions = listOf(GameSession(id, startMs, seconds)) + sessions
-            scope.launch { runCatching { Db.addSession(id, startMs, seconds) } }
+            if (!Teaser.enabled) scope.launch { runCatching { Db.addSession(id, startMs, seconds) } }
         }
     }
 

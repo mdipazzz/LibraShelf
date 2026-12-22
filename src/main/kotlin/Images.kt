@@ -22,10 +22,10 @@ class Loaded(val image: ImageBitmap, val seed: Int) { val hue: Float get() = com
 private const val CDN = "https://cdn.cloudflare.steamstatic.com/steam/apps"
 
 /** Origen de cada imagen: archivo local si existe; si no, la CDN de Steam. */
-fun Game.coverSrc(): String? = coverPath?.takeIf { File(it).exists() }
+fun Game.coverSrc(): String? = coverPath?.takeIf { it.startsWith("http") || File(it).exists() }
     ?: steamAppId?.let { "$CDN/$it/library_600x900.jpg" }
 
-fun Game.heroSrc(): String? = heroPath?.takeIf { File(it).exists() }
+fun Game.heroSrc(): String? = heroPath?.takeIf { it.startsWith("http") || File(it).exists() }
     ?: steamAppId?.let { "$CDN/$it/library_hero.jpg" }
 
 fun Game.logoSrc(): String? = logoPath?.takeIf { File(it).exists() }

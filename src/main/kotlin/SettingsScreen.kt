@@ -59,6 +59,7 @@ private enum class Section(val label: String, val icon: ImageVector, val blurb: 
     library("Biblioteca", Icons.Rounded.GridView, "Vista, detalle y carpetas de juegos", false, "Interfaz"),
     gamepad("Mandos", Icons.Rounded.Gamepad, "Prueba de botones, sticks y gatillos", false, "Sistema"),
     updates("Actualizaciones", Icons.Rounded.SystemUpdate, "Buscar y instalar nuevas versiones", false, "Sistema"),
+    dev("Modo desarrollador", Icons.Rounded.Code, "Herramientas para pruebas, capturas y videos", false, "Sistema"),
     storage("Almacenamiento", Icons.Rounded.Storage, "Espacio usado y limpieza de datos", false, "Almacenamiento y datos"),
     backup("Copia de seguridad e importación", Icons.Rounded.SettingsBackupRestore, "Haz una copia de seguridad de tu biblioteca o impórtala desde otras aplicaciones", false, "Almacenamiento y datos"),
     // Cuenta y bibliotecas (tiendas de las que importas tus juegos).
@@ -169,6 +170,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                                     Section.discord -> DiscordSettings(lib)
                                     Section.playnite -> PlayniteSection(lib)
                                     Section.emulation -> EmulationSection(lib)
+                                    Section.dev -> DevSection(lib)
                                     Section.storage -> StoragePage()
                                     Section.backup -> DataSection(lib)
                                     Section.gamepad -> GamepadSection()
@@ -589,6 +591,21 @@ private fun StoreImportSection(lib: Library, which: String, title: String, sub: 
     Text(
         "Se detectan los juegos instalados en este equipo. Si instalas o desinstalas algo, vuelve a importar para actualizar la lista.",
         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.segBreak().padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun DevSection(lib: Library) {
+    SettingsLabel("Capturas y videos")
+    SwitchTile(
+        "Modo teaser",
+        "Oculta tu biblioteca real y muestra juegos populares de ejemplo (PC y emulados). No modifica tus datos: mientras esté activo no se guarda nada.",
+        Teaser.enabled,
+    ) { Teaser.enabled = it; lib.selectedId = null; lib.load() }
+    if (Teaser.enabled) Text(
+        "Modo teaser activo: lo que ves es de ejemplo. Los cambios, horas y juegos nuevos no se guardan. Desactívalo para volver a tu biblioteca.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 
