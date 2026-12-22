@@ -114,7 +114,7 @@ fun DownloadsChip(lib: Library) {
                                 StatPill("Listas", done, cs.secondaryContainer, cs.onSecondaryContainer)
                                 if (failed > 0) StatPill("Errores", failed, cs.errorContainer, cs.onErrorContainer)
                             }
-                            Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.heightIn(max = 280.dp).smoothVScroll(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 rows.forEach { r ->
                                     Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp)) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -294,7 +294,7 @@ fun HomeScreen(lib: Library, onOpen: (String) -> Unit, onAdd: () -> Unit, modifi
     val cs = MaterialTheme.colorScheme
     val games = lib.games
     Surface(color = cs.surface, shape = RoundedCornerShape(28.dp), modifier = modifier) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp)) {
+        Column(Modifier.fillMaxSize().smoothVScroll().padding(32.dp)) {
             val h = LocalTime.now().hour
             val greeting = when {
                 h < 6 -> "Buenas noches"; h < 12 -> "Buenos días"; h < 19 -> "Buenas tardes"; else -> "Buenas noches"

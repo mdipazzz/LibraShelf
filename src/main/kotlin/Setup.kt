@@ -80,7 +80,7 @@ private fun SetupDialog(lib: Library) {
                             (fadeIn() + slideInHorizontally { it / 8 * s }) togetherWith (fadeOut() + slideOutHorizontally { -it / 8 * s })
                         },
                     ) { s ->
-                        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(Modifier.smoothVScroll(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             when (s) {
                                 0 -> StepWelcome()
                                 1 -> StepLibrary(lib)

@@ -128,7 +128,7 @@ fun DownloadsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modif
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxSize().smoothVScroll(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val visibleMods = mods.toList()
                 if (steam.isEmpty() && visibleMods.isEmpty()) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 64.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {

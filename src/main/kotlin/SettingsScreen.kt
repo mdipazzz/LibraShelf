@@ -112,7 +112,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.fillMaxSize().smoothVScroll(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         shown.groupBy { it.group }.forEach { (group, items) ->
                             Text(group, style = MaterialTheme.typography.labelLarge, color = cs.primary,
                                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
@@ -151,7 +151,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                             section, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "settings",
                             modifier = Modifier.fillMaxSize(),
                         ) { s ->
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
+                            Column(Modifier.fillMaxSize().smoothVScroll().padding(bottom = 20.dp)) {
                               SegmentedColumn(Modifier.fillMaxWidth()) {
                                 when (s) {
                                     Section.appearance -> AppearanceSection()

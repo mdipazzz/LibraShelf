@@ -37,7 +37,7 @@ fun GameNotesDialog(lib: Library, game: Game, onClose: () -> Unit) {
 
     Dialog(onDismissRequest = { save(); onClose() }) {
         Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(28.dp), modifier = Modifier.widthIn(max = 640.dp).heightIn(max = 700.dp)) {
-            Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.padding(24.dp).smoothVScroll(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.AutoMirrored.Rounded.StickyNote2, null, tint = cs.primary)
                     Spacer(Modifier.width(12.dp))

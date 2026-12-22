@@ -242,7 +242,7 @@ fun GameEditor(lib: Library, game: Game?, onClose: () -> Unit) {
                 }
                 ConnectedButtonGroup(tabs, tab, { it.label }, { tab = it }, Modifier.padding(28.dp, 6.dp, 28.dp, 14.dp))
                 Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(28.dp, 4.dp, 28.dp, 8.dp),
+                    Modifier.weight(1f).smoothVScroll().padding(28.dp, 4.dp, 28.dp, 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when (tab) {

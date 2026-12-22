@@ -145,7 +145,7 @@ fun Detail(lib: Library, game: Game, modifier: Modifier = Modifier) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 860.dp
             val heroH = min(maxWidth.value / 3.3f, maxHeight.value * 0.48f).dp
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 96.dp)) {
+            Column(Modifier.fillMaxSize().smoothVScroll().padding(bottom = 96.dp)) {
                 Hero(lib, game, heroH)
                 Column(Modifier.padding(horizontal = 28.dp)) {
                     Spacer(Modifier.height(22.dp))
@@ -172,7 +172,7 @@ fun DetailPanel(lib: Library, game: Game, onClose: () -> Unit, modifier: Modifie
     val cs = MaterialTheme.colorScheme
     Surface(color = cs.surface, shape = RoundedCornerShape(28.dp), modifier = modifier) {
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 96.dp)) {
+            Column(Modifier.fillMaxSize().smoothVScroll().padding(bottom = 96.dp)) {
                 Hero(lib, game, 210.dp)
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     Spacer(Modifier.height(18.dp))

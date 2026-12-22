@@ -105,7 +105,7 @@ fun HltbScreen(lib: Library, gameId: String, onBack: () -> Unit, modifier: Modif
         if (Backdrop.mode != BackdropMode.blur) ScreenBackdrop(game.heroSrc(), Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize()) {
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+            Column(Modifier.weight(1f).smoothVScroll().padding(bottom = 32.dp)) {
                 // ── Cabecera con el hero difuminado que se funde con la pantalla ──
                 Box(Modifier.fillMaxWidth().height(290.dp).background(if (Backdrop.mode == BackdropMode.blur) cs.surface else Color.Transparent)) {
                     if (Backdrop.mode == BackdropMode.blur) {

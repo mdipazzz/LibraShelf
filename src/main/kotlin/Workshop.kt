@@ -291,7 +291,7 @@ private fun WsPage(w: WsItem, appName: String, appId: Long, onClose: () -> Unit,
                 }
             }
             Row(Modifier.weight(1f).padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f).smoothVScroll(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     val imgs = w.images.ifEmpty { listOfNotNull(w.thumb) }
                     GameImage(imgs.getOrNull(shot.coerceIn(0, (imgs.size - 1).coerceAtLeast(0))), w.title, 1400, Modifier.fillMaxWidth().height(340.dp), shape = RoundedCornerShape(28.dp))
                     if (imgs.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -324,7 +324,7 @@ private fun WsPage(w: WsItem, appName: String, appId: Long, onClose: () -> Unit,
                     }
                     Spacer(Modifier.height(8.dp))
                 }
-                Column(Modifier.width(360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.width(360.dp).smoothVScroll(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     PageCard("Obtener", Icons.Rounded.Download) {
                         Text("Con SteamCMD se baja sin abrir Steam (la primera vez se instala solo) y se instala desde Descargas en la carpeta de mods del juego. O suscríbete desde tu cliente de Steam.",
                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)

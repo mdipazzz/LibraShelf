@@ -87,7 +87,7 @@ fun FullscreenDetail(lib: Library, game: Game, modifier: Modifier = Modifier) {
                     )
                 )
             }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp)) {
+            Column(Modifier.fillMaxSize().smoothVScroll().padding(32.dp)) {
                 Spacer(Modifier.height(140.dp))
                 Row(verticalAlignment = Alignment.Bottom) {
                     GameImage(

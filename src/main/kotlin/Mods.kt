@@ -387,7 +387,7 @@ fun ModsScreen(lib: Library, modifier: Modifier = Modifier) {
                 when {
                     loading && (if (gridMode) mods.isEmpty() else overview.isEmpty()) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingShapes(64.dp) }
                     error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(error!!, color = cs.error) }
-                    !gridMode -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    !gridMode -> Column(Modifier.fillMaxSize().smoothVScroll(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         SORTS.forEach { (label, key) ->
                             val list = overview[key].orEmpty()
                             if (list.isNotEmpty()) {
@@ -500,7 +500,7 @@ private fun ModPage(m: GbMod, gameName: String, gameId: Long, lib: Library, onCl
             if (d == null && !failed) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             Row(Modifier.weight(1f).padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 // Columna principal
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f).smoothVScroll(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     // Galería
                     val imgs = d?.images?.takeIf { it.isNotEmpty() } ?: listOfNotNull(m.thumb)
                     GameImage(imgs.getOrNull(shot.coerceIn(0, (imgs.size - 1).coerceAtLeast(0))), m.name, 1400, Modifier.fillMaxWidth().height(340.dp), shape = RoundedCornerShape(28.dp))
@@ -560,7 +560,7 @@ private fun ModPage(m: GbMod, gameName: String, gameId: Long, lib: Library, onCl
                     Spacer(Modifier.height(8.dp))
                 }
                 // Columna lateral: archivos e instalación
-                Column(Modifier.width(360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.width(360.dp).smoothVScroll(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     PageCard("Archivos", Icons.Rounded.Download) {
                         when {
                             d == null -> if (failed) Text("Sin datos.", color = cs.onSurfaceVariant) else LinearProgressIndicator(Modifier.fillMaxWidth())

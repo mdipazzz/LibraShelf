@@ -77,7 +77,7 @@ fun StatsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modifier)
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Column(
-                    Modifier.widthIn(max = 940.dp).fillMaxSize().verticalScroll(rememberScrollState())
+                    Modifier.widthIn(max = 940.dp).fillMaxSize().smoothVScroll()
                         .padding(start = 24.dp, end = 24.dp, bottom = 32.dp, top = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {

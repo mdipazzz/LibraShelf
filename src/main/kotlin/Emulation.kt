@@ -298,7 +298,7 @@ fun EmulatedGamesDialog(lib: Library, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss, shape = RoundedCornerShape(32.dp),
         title = { Text("Añadir juegos emulados") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.smoothVScroll(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Emulador", style = MaterialTheme.typography.titleSmall, color = cs.primary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     emus.forEach { e -> FilterChip(selected = e.id == emu?.id, onClick = { selId = e.id; core = "" }, label = { Text(e.name) }) }
@@ -311,7 +311,7 @@ fun EmulatedGamesDialog(lib: Library, onDismiss: () -> Unit) {
                     Text("Core de RetroArch", style = MaterialTheme.typography.titleSmall, color = cs.primary)
                     Text(if (core.isBlank()) "Automático: se elige el core según la extensión de cada ROM (SNES, GBA, PS1…). Solo elige uno si falla." else File(core).name,
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    if (cores.isNotEmpty()) Column(Modifier.heightIn(max = 130.dp).verticalScroll(rememberScrollState())) {
+                    if (cores.isNotEmpty()) Column(Modifier.heightIn(max = 130.dp).smoothVScroll()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             cores.forEach { c ->
                                 FilterChip(selected = core == c.absolutePath, onClick = { core = c.absolutePath },
@@ -380,7 +380,7 @@ fun EmulatorEditDialog(initial: Emulator, onDismiss: () -> Unit, onSave: (Emulat
         onDismissRequest = onDismiss, shape = RoundedCornerShape(32.dp),
         title = { Text(if (initial.name.isBlank()) "Añadir emulador" else "Editar emulador") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.smoothVScroll(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Plantilla", style = MaterialTheme.typography.titleSmall, color = cs.primary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     EMU_PRESETS.forEach { p ->

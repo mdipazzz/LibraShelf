@@ -37,7 +37,7 @@ fun FiltersDialog(lib: Library, onDismiss: () -> Unit) {
             Column(Modifier.padding(28.dp, 24.dp, 28.dp, 20.dp)) {
                 Text("Filtros", style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(16.dp))
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Column(Modifier.weight(1f, fill = false).smoothVScroll(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     FilterSection("Estado", PlayStatus.entries.filter { it != PlayStatus.none }, lib.statusFilter, { it.label }) { lib.statusFilter = it }
                     if (collections.isNotEmpty()) FilterSection("Colección", collections, lib.collectionFilter, { it }) { lib.collectionFilter = it }
                     if (genres.isNotEmpty()) FilterSection("Género", genres, lib.genreFilter, { it }) { lib.genreFilter = it }

@@ -298,7 +298,7 @@ private fun DcDialog(title: String, onDismiss: () -> Unit, onSave: () -> Unit, c
     AlertDialog(
         onDismissRequest = onDismiss, shape = RoundedCornerShape(32.dp),
         title = { Text(title) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) },
+        text = { Column(Modifier.smoothVScroll(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) },
         confirmButton = { TextButton(onClick = onSave) { Text("Hecho") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )

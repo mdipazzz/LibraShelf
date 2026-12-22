@@ -535,7 +535,7 @@ private fun KawarpTuner(onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose, title = { Text("Fondo Kawarp") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.smoothVScroll(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 row("Warp", "%.2f".format(Kawarp.warp), Kawarp.warp, 0f..1f) { Kawarp.warp = it }
                 row("Blur", "%.0f".format(Kawarp.blur), Kawarp.blur, 0f..16f) { Kawarp.blur = it }
                 row("Speed", "%.1f×".format(Kawarp.speed), Kawarp.speed, 0.1f..4f) { Kawarp.speed = it }

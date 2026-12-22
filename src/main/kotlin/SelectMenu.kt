@@ -37,7 +37,7 @@ fun <T> SelectMenu(
         expanded, onDismiss, offset = offset, shape = RoundedCornerShape(24.dp),
         containerColor = cs.surfaceContainerLow, tonalElevation = 0.dp,
     ) {
-        Column(Modifier.widthIn(min = minWidth).heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.widthIn(min = minWidth).heightIn(max = 520.dp).smoothVScroll().padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             options.forEach { (value, label) ->
                 val sel = value == selected
                 val src = remember { MutableInteractionSource() }

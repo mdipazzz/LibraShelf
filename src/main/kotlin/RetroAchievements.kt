@@ -213,7 +213,7 @@ fun RaLinkDialog(lib: Library, game: Game, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Consola", style = MaterialTheme.typography.titleSmall, color = cs.primary)
-                Column(Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.heightIn(max = 120.dp).smoothVScroll()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Ra.consoles.forEach { (id, name) -> FilterChip(selected = id == console, onClick = { console = id }, label = { Text(name) }) }
                     }
@@ -226,7 +226,7 @@ fun RaLinkDialog(lib: Library, game: Game, onDismiss: () -> Unit) {
                     else -> {
                         val hits = Ra.search(list, query)
                         if (hits.isEmpty()) Text("Sin coincidencias. Prueba con otro nombre o cambia de consola.", color = cs.onSurfaceVariant)
-                        Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(Modifier.heightIn(max = 260.dp).smoothVScroll(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             hits.forEach { h ->
                                 Row(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
