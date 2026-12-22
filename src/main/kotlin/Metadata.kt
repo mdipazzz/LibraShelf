@@ -28,7 +28,7 @@ enum class MetaPart(val label: String) { cover("Portada"), hero("Banner"), logo(
 object Metadata {
     /** Lo que se descarga al completar la biblioteca (se recuerda). */
     var parts by mutableStateOf(Prefs.strList("meta_parts").mapNotNull { n -> MetaPart.entries.firstOrNull { it.name == n } }.toSet().ifEmpty { MetaPart.entries.toSet() })
-    fun setParts(v: Set<MetaPart>) { parts = v; Prefs.put("meta_parts", v.map { it.name }) }
+    fun choose(v: Set<MetaPart>) { parts = v; Prefs.put("meta_parts", v.map { it.name }) }
     val sgdbReady get() = sgdbKey.isNotBlank()
     val igdbReady get() = igdbId.isNotBlank() && igdbSecret.isNotBlank()
 
@@ -178,7 +178,7 @@ fun MetadataDialog(lib: Library, onClose: () -> Unit) {
                         FilterChip(
                             selected = p in parts, shape = androidx.compose.foundation.shape.CircleShape, label = { Text(p.label) },
                             leadingIcon = if (p in parts) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null,
-                            onClick = { Metadata.setParts(if (p in parts) parts - p else parts + p) },
+                            onClick = { Metadata.choose(if (p in parts) parts - p else parts + p) },
                         )
                     }
                 }
