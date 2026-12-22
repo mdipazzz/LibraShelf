@@ -318,7 +318,7 @@ fun App(lib: Library, fullscreen: Boolean, titleBar: @Composable (@Composable Ro
                 }
                 MessageBar(lib, Modifier.align(Alignment.BottomCenter).padding(24.dp))
                 RaToastHost(Modifier.align(Alignment.BottomEnd).padding(start = 24.dp, end = 24.dp, bottom = if (!fullscreen && tab != Tab.Mods) 104.dp else 24.dp))
-                if (!fullscreen && tab != Tab.Mods) Column(Modifier.align(Alignment.BottomEnd).padding(24.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!fullscreen && tab != Tab.Mods && !UiSettings.floatingBar) Column(Modifier.align(Alignment.BottomEnd).padding(24.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     AddFab(lib)
                 }
             }
