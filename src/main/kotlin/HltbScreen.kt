@@ -102,7 +102,11 @@ fun HltbScreen(lib: Library, gameId: String, onBack: () -> Unit, modifier: Modif
 
     Surface(color = cs.surface, modifier = modifier.fillMaxSize()) {
       Box(Modifier.fillMaxSize()) {
-        if (Backdrop.mode != BackdropMode.blur) ScreenBackdrop(game.heroSrc(), Modifier.fillMaxSize())
+        if (Backdrop.mode != BackdropMode.blur) Box(Modifier.fillMaxWidth().height(320.dp)) {
+            ScreenBackdrop(game.heroSrc(), Modifier.fillMaxSize())
+            // Se corta con un degradado hacia el fondo, igual que el desenfoque.
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 0.95f to cs.surface, 1f to cs.surface)))
+        }
         Column(Modifier.fillMaxSize()) {
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
             Column(Modifier.weight(1f).smoothVScroll().padding(bottom = 32.dp)) {
