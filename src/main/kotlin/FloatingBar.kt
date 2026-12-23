@@ -50,7 +50,7 @@ fun FloatingBar(lib: Library, modifier: Modifier = Modifier) {
                 AddGameMenu(
                     menu, { menu = false },
                     onManual = { menu = false; addGame(lib) },
-                    onStore = { menu = false; lib.settingsIntegrations = true; lib.settingsOpen = true },
+                    onStore = { menu = false; StoreImportUi.open = true },
                     onEmu = { menu = false; lib.addingEmu = true },
                 )
             }

@@ -287,6 +287,7 @@ fun App(lib: Library, fullscreen: Boolean, titleBar: @Composable (@Composable Ro
                 }
                 if (lib.collectionsOpen) CollectionsDialog(lib, onClose = { lib.collectionsOpen = false })
                 if (lib.metadataOpen) MetadataDialog(lib, onClose = { lib.metadataOpen = false })
+                if (StoreImportUi.open) StoreImportDialog(lib, onClose = { StoreImportUi.open = false }, onEmulators = { lib.settingsIntegrations = true; lib.settingsOpen = true })
                 UpdateHost()
                 SetupHost(lib)
                 lib.compatGameId?.let { id -> lib.byId(id)?.let { g -> CompatDialog(g, onClose = { lib.compatGameId = null }) } }
@@ -367,7 +368,7 @@ private fun AddFab(lib: Library, modifier: Modifier = Modifier) {
         AddGameMenu(
             menu, { menu = false },
             onManual = { menu = false; addGame(lib) },
-            onStore = { menu = false; lib.settingsIntegrations = true; lib.settingsOpen = true },
+            onStore = { menu = false; StoreImportUi.open = true },
             onEmu = { menu = false; lib.addingEmu = true },
         )
     }
