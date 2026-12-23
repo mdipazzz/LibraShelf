@@ -16,16 +16,18 @@ import kotlin.math.exp
 
 /**
  * Rueda del mouse con desplazamiento suave (inercia): cada «tick» se acumula y se aplica poco a poco en cada fotograma.
- * Va ANTES de verticalScroll / el state de la lista. En los extremos deja pasar el evento al contenedor de arriba.
+ * Con initialPass = false (por defecto) respeta lo que ya consumieron los hijos (links, filas horizontales, listas internas):
+ * ponlo DESPUÉS de verticalScroll. Con initialPass = true actúa primero (para cuadrículas/listas cuyo contenido no hace scroll).
+ * En los extremos deja pasar el evento al contenedor de arriba.
  */
-fun Modifier.smoothWheel(state: ScrollableState, pixelsPerTick: Float = 110f, smoothing: Float = 0.09f): Modifier =
+fun Modifier.smoothWheel(state: ScrollableState, initialPass: Boolean = false, pixelsPerTick: Float = 110f, smoothing: Float = 0.09f): Modifier =
     this.pointerInput(state) {
         coroutineScope {
             var pending = 0f
             var job: Job? = null
             awaitPointerEventScope {
                 while (true) {
-                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                    val e = awaitPointerEvent(if (initialPass) PointerEventPass.Initial else PointerEventPass.Main)
                     if (e.type != PointerEventType.Scroll) continue
                     val c = e.changes.firstOrNull() ?: continue
                     if (c.isConsumed) continue
@@ -58,5 +60,5 @@ fun Modifier.smoothWheel(state: ScrollableState, pixelsPerTick: Float = 110f, sm
 @Composable
 fun Modifier.smoothVScroll(): Modifier {
     val s: ScrollState = rememberScrollState()
-    return this.smoothWheel(s).verticalScroll(s)
+    return this.verticalScroll(s).smoothWheel(s)
 }
