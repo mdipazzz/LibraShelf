@@ -1,6 +1,7 @@
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -340,7 +341,11 @@ fun AchievementsScreen(lib: Library, gameId: String, onBack: () -> Unit, modifie
     val hero by rememberImage(game.heroSrc(), 1800)
     Surface(color = cs.surface, modifier = modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
-        if (Backdrop.mode != BackdropMode.blur) ScreenBackdrop(game.heroSrc(), Modifier.fillMaxSize())
+        if (Backdrop.mode != BackdropMode.blur) Box(Modifier.fillMaxWidth().height(320.dp)) {
+            ScreenBackdrop(game.heroSrc(), Modifier.fillMaxSize())
+            // Se corta con un degradado hacia el fondo, igual que el desenfoque.
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 0.95f to cs.surface, 1f to cs.surface)))
+        }
         else Box(Modifier.fillMaxWidth().height(320.dp)) {
             hero?.let { Image(it.image, null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize().blur(UiSettings.heroBlur.dp)) }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.45f to Color.Transparent)))
@@ -417,54 +422,44 @@ fun AchievementsScreen(lib: Library, gameId: String, onBack: () -> Unit, modifie
                 // Resumen
                 val lastUnlock = items.mapNotNull { it.unlockedAt }.maxOrNull()
                 val pct = done * 100 / items.size
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(
-                        Modifier.weight(1.5f).fillMaxHeight().clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainerHigh.copy(alpha = 0.92f)).padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                val allDone = done == items.size
+                val prog by animateFloatAsState(done.toFloat() / items.size, tween(700))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.weight(1f).clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainerHigh.copy(alpha = 0.92f)).padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("TU PROGRESO", style = tp.labelMedium, color = cs.primary)
-                                Row(verticalAlignment = Alignment.Bottom) {
-                                    Text("$done", style = tp.displaySmall, color = cs.onSurface)
-                                    Text(" / ${items.size}", style = tp.headlineSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
-                                }
-                                Text(if (done == items.size) "¡Lo conseguiste todo!" else "logros conseguidos", style = tp.bodyMedium, color = cs.onSurfaceVariant)
-                            }
-                            Box(Modifier.clip(CircleShape).background(if (done == items.size) cs.tertiary else cs.primaryContainer).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                Text("$pct %", style = tp.titleLarge, color = if (done == items.size) cs.onTertiary else cs.onPrimaryContainer)
-                            }
+                        Box(Modifier.size(60.dp).clip(ExpressiveShapes.Cookie9).background(if (allDone) cs.tertiary else cs.primaryContainer), contentAlignment = Alignment.Center) {
+                            Text("$pct%", style = tp.titleMedium, color = if (allDone) cs.onTertiary else cs.onPrimaryContainer)
                         }
-                        val p by animateFloatAsState(done.toFloat() / items.size, tween(700))
-                        LinearWavyProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AchStat(Icons.Rounded.CheckCircle, "Conseguidos", "$done", Modifier.weight(1f))
-                            AchStat(Icons.Rounded.HourglassBottom, "Pendientes", "${items.size - done}", Modifier.weight(1f))
-                            AchStat(Icons.Rounded.Event, "Último", lastUnlock?.let { date(it) } ?: "—", Modifier.weight(1f))
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text("$done", style = tp.headlineMedium, color = cs.onSurface)
+                                Text(" / ${items.size} logros", style = tp.titleMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 3.dp))
+                            }
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { prog }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(8.dp).clip(CircleShape),
+                                color = if (allDone) cs.tertiary else cs.primary, trackColor = cs.surfaceContainerHighest,
+                            )
+                            Text(if (allDone) "¡Lo conseguiste todo!" else "${items.size - done} pendientes" + (lastUnlock?.let { " · último ${date(it)}" } ?: ""),
+                                style = tp.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                         }
                     }
-                    if (rarest != null) Column(
-                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(28.dp)).background(cs.tertiaryContainer).padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    if (rarest != null) Row(
+                        Modifier.widthIn(max = 360.dp).clip(RoundedCornerShape(28.dp)).background(cs.tertiaryContainer).padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Diamond, null, Modifier.size(18.dp), tint = cs.onTertiaryContainer)
-                            Spacer(Modifier.width(6.dp))
-                            Text("TU LOGRO MÁS RARO", style = tp.labelMedium, color = cs.onTertiaryContainer)
+                        AchIcon(rarest, 56.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f, fill = false)) {
+                            Text("TU LOGRO MÁS RARO", style = tp.labelSmall, color = cs.onTertiaryContainer)
+                            Text(rarest.name, style = tp.titleSmall, color = cs.onTertiaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Solo el ${"%.1f".format(rarest.percent)} % de los jugadores", style = tp.bodySmall, color = cs.onTertiaryContainer.copy(alpha = 0.8f), maxLines = 1)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AchIcon(rarest, 72.dp)
-                            Spacer(Modifier.width(14.dp))
-                            Column {
-                                Text(rarest.name, style = tp.titleMedium, color = cs.onTertiaryContainer, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text("Solo lo tiene el ${"%.1f".format(rarest.percent)} % de los jugadores", style = tp.bodySmall, color = cs.onTertiaryContainer.copy(alpha = 0.8f))
-                            }
-                        }
-                        if (rarest.description.isNotBlank())
-                            Text(rarest.description, style = tp.bodyMedium, color = cs.onTertiaryContainer.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ConnectedButtonGroup(AchFilter.entries, filter, { it.label }, { filter = it })
                     Spacer(Modifier.weight(1f))
@@ -482,10 +477,13 @@ fun AchievementsScreen(lib: Library, gameId: String, onBack: () -> Unit, modifie
                 if (shown.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No hay logros en este filtro.", color = cs.onSurfaceVariant) }
                 } else if (!AchPrefs.grid) {
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(shown, key = { it.apiName }) { a ->
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        itemsIndexed(shown, key = { _, x -> x.apiName }) { idx, a ->
+                            val outer = 28.dp; val inner = 6.dp
+                            val top = if (idx == 0) outer else inner
+                            val bottom = if (idx == shown.lastIndex) outer else inner
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(if (a.unlocked) cs.surfaceContainerHigh else cs.surfaceContainer).padding(12.dp),
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)).background(if (a.unlocked) cs.surfaceContainerHigh else cs.surfaceContainer).padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 AchIcon(a, AchPrefs.iconSize.dp)
