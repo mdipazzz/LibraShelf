@@ -82,16 +82,14 @@ class Library {
 
     fun load() {
         scope.launch {
-            val teaser = Teaser.enabled
-            val g = if (teaser) Teaser.games() else runCatching { Db.loadGames() }.getOrElse { emptyList() }
-            val s = if (teaser) Teaser.sessions() else runCatching { Db.loadSessions() }.getOrElse { emptyList() }
+            val g = runCatching { Db.loadGames() }.getOrElse { emptyList() }
+            val s = runCatching { Db.loadSessions() }.getOrElse { emptyList() }
             withContext(Dispatchers.Main) {
                 games = g
                 sessions = s
                 if (selectedId == null) selectedId = Prefs.str("lastSelected").takeIf { id -> g.any { it.id == id } } ?: g.minByOrNull { it.name.lowercase() }?.id
                 loaded = true
             }
-            if (teaser) return@launch
             if (ScanSettings.onStart && ScanSettings.dirs.isNotEmpty()) {
                 val n = runCatching { scanFolders() }.getOrDefault(0)
                 if (n > 0) withContext(Dispatchers.Main) { message = "Se añadieron $n juegos de tus carpetas." }
@@ -182,7 +180,7 @@ class Library {
 
     // ------------------------------------------------------------ edición
 
-    private fun persist(g: Game) { if (Teaser.enabled) return; scope.launch { runCatching { Db.upsert(g) } } }
+    private fun persist(g: Game) { scope.launch { runCatching { Db.upsert(g) } } }
 
     fun select(id: String) { selectedId = id }
 
@@ -199,6 +197,26 @@ class Library {
         games = games + game
         selectedId = game.id
         persist(game)
+        queueHltb(game.id)
+    }
+
+    // Cola de HowLongToBeat: al añadir un juego se buscan sus tiempos en segundo plano, de uno en uno.
+    private val hltbQueue = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    @Volatile private var hltbRunning = false
+    fun queueHltb(id: String) {
+        if (!UiSettings.autoHltb) return
+        hltbQueue.add(id)
+        if (hltbRunning) return
+        hltbRunning = true
+        scope.launch {
+            try {
+                while (true) {
+                    val next = hltbQueue.poll() ?: break
+                    if (byId(next) != null && HltbCache.read(next) == null) runCatching { fetchHltb(next) }
+                    delay(1500)
+                }
+            } finally { hltbRunning = false }
+        }
     }
 
     /**
@@ -238,7 +256,7 @@ class Library {
         games = games.filterNot { it.id == id }
         sessions = sessions.filterNot { it.gameId == id }
         if (selectedId == id) selectedId = null
-        if (!Teaser.enabled) scope.launch { runCatching { Db.delete(id); Db.deleteSessionsFor(id) } }
+        scope.launch { runCatching { Db.delete(id); Db.deleteSessionsFor(id) } }
     }
 
     /** Fusiona juegos repetidos en [primaryId]: suma horas, une datos y movimientos de sesiones, y quita los demás. */
@@ -279,7 +297,7 @@ class Library {
         sessions = sessions.map { if (it.gameId in ids) it.copy(gameId = primaryId) else it }
         games = games.filterNot { it.id in ids }.map { if (it.id == primaryId) merged else it }
         if (selectedId in ids) selectedId = primaryId
-        if (!Teaser.enabled) scope.launch { runCatching { Db.upsert(merged); ids.forEach { Db.moveSessions(it, primaryId); Db.delete(it) } } }
+        scope.launch { runCatching { Db.upsert(merged); ids.forEach { Db.moveSessions(it, primaryId); Db.delete(it) } } }
     }
 
     /** Pasa al juego siguiente/anterior de la lista visible. */
@@ -306,7 +324,7 @@ class Library {
     /** Inserta sesiones (p. ej. de los juegos de prueba) en memoria y base de datos. */
     fun importSessions(list: List<GameSession>) {
         sessions = (list + sessions).sortedByDescending { it.start }
-        if (!Teaser.enabled) scope.launch { runCatching { list.forEach { Db.addSession(it.gameId, it.start, it.seconds) } } }
+        scope.launch { runCatching { list.forEach { Db.addSession(it.gameId, it.start, it.seconds) } } }
     }
 
     private fun setRunning(id: String, on: Boolean) {
@@ -320,7 +338,7 @@ class Library {
     private fun recordSession(id: String, startMs: Long, seconds: Long) {
         if (seconds >= 10) {
             sessions = listOf(GameSession(id, startMs, seconds)) + sessions
-            if (!Teaser.enabled) scope.launch { runCatching { Db.addSession(id, startMs, seconds) } }
+            scope.launch { runCatching { Db.addSession(id, startMs, seconds) } }
         }
     }
 

@@ -42,7 +42,7 @@ fun ScreenBackdrop(src: String?, modifier: Modifier = Modifier.fillMaxSize()) {
                 Brush.verticalGradient(listOf(cs.primaryContainer.copy(alpha = 0.55f), cs.surfaceContainer, cs.surface))))
             BackdropMode.aurora -> {
                 KawarpBackground(src, Modifier.fillMaxSize(), speedScale = 0.3f)
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = UiSettings.auroraDim)))
             }
         }
     }

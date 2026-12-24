@@ -33,6 +33,27 @@ object UiSettings {
     var heroBlur by mutableFloatStateOf(Prefs.double("heroBlur", 6.0).toFloat())
     fun saveBlur() { Prefs.put("heroBlur", heroBlur.toDouble()) }
 
+    /** Escala de toda la interfaz (0.8 … 1.3). */
+    var uiScale by mutableFloatStateOf(Prefs.double("uiScale", 1.0).toFloat())
+    fun saveScale() { Prefs.put("uiScale", uiScale.toDouble()) }
+    private var fontState by mutableStateOf(runCatching { AppFont.valueOf(Prefs.str("appFont", "flex")) }.getOrDefault(AppFont.flex))
+    var font: AppFont get() = fontState; set(v) { fontState = v; Prefs.put("appFont", v.name) }
+    /** Animaciones sobrias (sin rebote) en vez de las expresivas. */
+    private var calmState by mutableStateOf(Prefs.bool("calmMotion", false))
+    var calmMotion: Boolean get() = calmState; set(v) { calmState = v; Prefs.put("calmMotion", v) }
+
+    /** Buscar automáticamente los tiempos de HowLongToBeat al añadir un juego. */
+    private var autoHltbState by mutableStateOf(Prefs.bool("autoHltb", true))
+    var autoHltb: Boolean get() = autoHltbState; set(v) { autoHltbState = v; Prefs.put("autoHltb", v) }
+
+    /** Ancho mínimo (dp) de las portadas en la cuadrícula. */
+    var coverSize by mutableFloatStateOf(Prefs.double("coverSize", 180.0).toFloat())
+    /** Redondeo (dp) de las esquinas de las portadas. */
+    var coverCorner by mutableFloatStateOf(Prefs.double("coverCorner", 20.0).toFloat())
+    /** Oscurecido (0..0.7) sobre el fondo Aurora. */
+    var auroraDim by mutableFloatStateOf(Prefs.double("auroraDim", 0.35).toFloat())
+    fun saveLook() { Prefs.put("coverSize", coverSize.toDouble()); Prefs.put("coverCorner", coverCorner.toDouble()); Prefs.put("auroraDim", auroraDim.toDouble()) }
+
     /** La interfaz toma el color de la portada/hero del juego seleccionado. */
     private var coverState by mutableStateOf(Prefs.bool("coverColors", true))
     var coverColors: Boolean
@@ -59,19 +80,19 @@ private enum class Section(val label: String, val icon: ImageVector, val blurb: 
     library("Biblioteca", Icons.Rounded.GridView, "Vista, detalle y carpetas de juegos", false, "Interfaz"),
     gamepad("Mandos", Icons.Rounded.Gamepad, "Prueba de botones, sticks y gatillos", false, "Sistema"),
     updates("Actualizaciones", Icons.Rounded.SystemUpdate, "Buscar y instalar nuevas versiones", false, "Sistema"),
-    dev("Modo desarrollador", Icons.Rounded.Code, "Herramientas para pruebas, capturas y videos", false, "Sistema"),
     storage("Almacenamiento", Icons.Rounded.Storage, "Espacio usado y limpieza de datos", false, "Almacenamiento y datos"),
     backup("Copia de seguridad e importación", Icons.Rounded.SettingsBackupRestore, "Haz una copia de seguridad de tu biblioteca o impórtala desde otras aplicaciones", false, "Almacenamiento y datos"),
-    // Cuenta y bibliotecas (tiendas de las que importas tus juegos).
-    steam("Steam", Icons.Rounded.ManageAccounts, "Cuenta, inicio de sesión y sincronización", false, "Cuenta", "steam"),
-    epic("Epic Games", Icons.Rounded.SportsEsports, "Importar juegos instalados de Epic", false, "Cuenta", "epicgames"),
-    gog("GOG", Icons.Rounded.SportsEsports, "Importar juegos instalados de GOG Galaxy", false, "Cuenta", "gogdotcom"),
-    msstore("Microsoft Store", Icons.Rounded.Store, "Importar juegos de la Store y Xbox", false, "Cuenta"),
-    ubisoft("Ubisoft Connect", Icons.Rounded.SportsEsports, "Importar juegos instalados de Ubisoft", false, "Cuenta"),
-    ea("EA App", Icons.Rounded.SportsEsports, "Importar juegos instalados de EA", false, "Cuenta"),
+    // Launchers: tiendas y fuentes de las que importas tus juegos (en Configuración › Bibliotecas).
+    libraries("Todas las bibliotecas", Icons.Rounded.LibraryBooks, "Resumen y acceso rápido a cada fuente de juegos", false, "Bibliotecas"),
+    steam("Steam", Icons.Rounded.ManageAccounts, "Cuenta, inicio de sesión y sincronización", false, "Bibliotecas", "steam"),
+    epic("Epic Games", Icons.Rounded.SportsEsports, "Importar juegos instalados de Epic", false, "Bibliotecas", "epicgames"),
+    gog("GOG", Icons.Rounded.SportsEsports, "Importar juegos instalados de GOG Galaxy", false, "Bibliotecas", "gogdotcom"),
+    msstore("Microsoft Store", Icons.Rounded.Store, "Importar juegos de la Store y Xbox", false, "Bibliotecas"),
+    ubisoft("Ubisoft Connect", Icons.Rounded.SportsEsports, "Importar juegos instalados de Ubisoft", false, "Bibliotecas"),
+    ea("EA App", Icons.Rounded.SportsEsports, "Importar juegos instalados de EA", false, "Bibliotecas"),
+    playnite("Playnite", Icons.Rounded.Download, "Importa tu biblioteca con horas, notas y multimedia", false, "Bibliotecas"),
+    emulation("Emuladores", Icons.Rounded.VideogameAsset, "RetroArch y otros emuladores, ROMs", false, "Bibliotecas"),
     // Integraciones, agrupadas por lo que hacen.
-    playnite("Playnite", Icons.Rounded.Download, "Importa tu biblioteca con horas, notas y multimedia", true, "Juegos"),
-    emulation("Emuladores", Icons.Rounded.VideogameAsset, "RetroArch y otros emuladores, ROMs", true, "Juegos"),
     artwork("SteamGridDB", Icons.Rounded.Image, "Portadas, banners, logos e iconos", true, "Contenido"),
     igdb("IGDB", Icons.Rounded.LibraryBooks, "Metadatos de los juegos", true, "Contenido", "igdb"),
     retroachievements("RetroAchievements", Icons.Rounded.EmojiEvents, "Logros de tus juegos emulados", true, "Logros"),
@@ -113,7 +134,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Column(Modifier.fillMaxSize().smoothVScroll(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         shown.groupBy { it.group }.forEach { (group, items) ->
                             Text(group, style = MaterialTheme.typography.labelLarge, color = cs.primary,
                                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
@@ -152,11 +173,12 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                             section, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "settings",
                             modifier = Modifier.fillMaxSize(),
                         ) { s ->
-                            Column(Modifier.fillMaxSize().smoothVScroll().padding(bottom = 20.dp)) {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
                               SegmentedColumn(Modifier.fillMaxWidth()) {
                                 when (s) {
                                     Section.appearance -> AppearanceSection()
                                     Section.library -> LibrarySection(lib)
+                                    Section.libraries -> LibrariesOverview(lib) { section = it }
                                     Section.steam -> AccountsSection(lib)
                                     Section.epic -> LauncherImport(lib, GameSource.epic, "Epic Games Store", "Lee los juegos instalados de Epic en este equipo")
                                     Section.gog -> LauncherImport(lib, GameSource.gog, "GOG Galaxy", "Lee los juegos instalados de GOG desde el registro de Windows")
@@ -170,7 +192,6 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                                     Section.discord -> DiscordSettings(lib)
                                     Section.playnite -> PlayniteSection(lib)
                                     Section.emulation -> EmulationSection(lib)
-                                    Section.dev -> DevSection(lib)
                                     Section.storage -> StoragePage()
                                     Section.backup -> DataSection(lib)
                                     Section.gamepad -> GamepadSection()
@@ -266,6 +287,16 @@ private fun AppearanceSection() {
     })
     SwitchTile("Barra flotante", "Accesos rápidos abajo: añadir, descargas y juego aleatorio",
         UiSettings.floatingBar) { UiSettings.floatingBar = it }
+    SettingsLabel("Interfaz")
+    SliderTile("Tamaño de la interfaz", "Hace todo más pequeño o más grande, texto incluido",
+        UiSettings.uiScale, 0.8f..1.3f, "${(UiSettings.uiScale * 100).toInt()} %", { UiSettings.uiScale = (it * 20).toInt() / 20f }, { UiSettings.saveScale() })
+    ChoiceTile("Fuente", "Tipo de letra de toda la aplicación", AppFont.entries, UiSettings.font, { it.label }, { UiSettings.font = it })
+    SwitchTile("Animaciones sobrias", "Movimientos suaves y sin rebote en lugar de los expresivos", UiSettings.calmMotion) { UiSettings.calmMotion = it }
+    SettingsLabel("Portadas")
+    SliderTile("Tamaño de las portadas", "Ancho de cada portada en la cuadrícula de la biblioteca",
+        UiSettings.coverSize, 120f..300f, "${UiSettings.coverSize.toInt()} dp", { UiSettings.coverSize = it }, { UiSettings.saveLook() })
+    SliderTile("Esquinas de las portadas", "De rectas a muy redondeadas",
+        UiSettings.coverCorner, 0f..32f, "${UiSettings.coverCorner.toInt()} dp", { UiSettings.coverCorner = it }, { UiSettings.saveLook() })
     SettingsLabel("Ventana")
     SwitchTile("Icono en la bandeja del sistema", "Abrir LibraShelf, lanzar tus últimos juegos y salir desde la bandeja",
         TraySettings.enabled) { TraySettings.enabled = it }
@@ -280,6 +311,8 @@ private fun AppearanceSection() {
                 SelectMenu(bgOpen, { bgOpen = false }, BackdropMode.entries.map { it to it.label }, Backdrop.mode, { Backdrop.mode = it; bgOpen = false })
             }
         })
+    if (Backdrop.mode == BackdropMode.aurora) SliderTile("Oscurecer el fondo Aurora", "Más oscuro hace el texto más legible",
+        UiSettings.auroraDim, 0f..0.7f, "${(UiSettings.auroraDim * 100).toInt()} %", { UiSettings.auroraDim = it }, { UiSettings.saveLook() })
 }
 
 @Composable
@@ -292,6 +325,9 @@ private fun LibrarySection(lib: Library) {
     )
     SwitchTile("Enlaces de la tienda", "Página de la tienda, comunidad, guías y soporte en el detalle del juego",
         UiSettings.storeLinks) { UiSettings.storeLinks = it }
+
+    SwitchTile("Buscar HowLongToBeat al añadir", "Al importar o añadir un juego se buscan sus horas de duración en segundo plano",
+        UiSettings.autoHltb) { UiSettings.autoHltb = it }
 
     ScanFoldersSettings(lib)
 
@@ -595,21 +631,6 @@ private fun StoreImportSection(lib: Library, which: String, title: String, sub: 
 }
 
 @Composable
-private fun DevSection(lib: Library) {
-    SettingsLabel("Capturas y videos")
-    SwitchTile(
-        "Modo teaser",
-        "Oculta tu biblioteca real y muestra juegos populares de ejemplo (PC y emulados). No modifica tus datos: mientras esté activo no se guarda nada.",
-        Teaser.enabled,
-    ) { Teaser.enabled = it; lib.selectedId = null; lib.load() }
-    if (Teaser.enabled) Text(
-        "Modo teaser activo: lo que ves es de ejemplo. Los cambios, horas y juegos nuevos no se guardan. Desactívalo para volver a tu biblioteca.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-    )
-}
-
-@Composable
 private fun PlayniteSection(lib: Library) {
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -727,5 +748,30 @@ private fun UpdatesSection() {
     SwitchTile("Avisarme de versiones nuevas", "Muestra un aviso cuando hay algo que instalar", notify) { notify = it; Prefs.put("update_notify", it) }
     SwitchTile("Canal de pruebas (nightly)", "Versiones automáticas tras cada cambio; pueden fallar", Updater.nightly) {
         Updater.nightly = it; Prefs.put("update_nightly", it); Updater.available = null
+    }
+}
+
+
+/** Resumen de las fuentes de juegos soportadas, con acceso rápido a cada una. */
+@Composable
+private fun LibrariesOverview(lib: Library, go: (Section) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    SettingsTile(
+        "Importar de una tienda", "Detecta los juegos instalados de Steam, Epic, GOG, Xbox, EA y Ubisoft y elige cuáles añadir",
+        onClick = { lib.settingsOpen = false; StoreImportUi.open = true },
+        trailing = { Icon(Icons.Rounded.Download, null, tint = cs.primary) },
+    )
+    SettingsLabel("Fuentes soportadas")
+    val counts = lib.games.groupingBy { it.source }.eachCount()
+    listOf(Section.steam, Section.epic, Section.gog, Section.msstore, Section.ubisoft, Section.ea, Section.playnite, Section.emulation).forEach { s ->
+        val src = when (s) { Section.steam -> GameSource.steam; Section.epic -> GameSource.epic; Section.gog -> GameSource.gog; Section.msstore -> GameSource.msstore; else -> null }
+        val n = src?.let { counts[it] ?: 0 }
+        SettingsTile(
+            s.label, s.blurb, onClick = { go(s) },
+            trailing = {
+                if (n != null) Text(if (n == 1) "1 juego" else "$n juegos", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
+            },
+        )
     }
 }

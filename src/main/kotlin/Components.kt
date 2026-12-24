@@ -200,7 +200,7 @@ fun PortraitCard(game: Game, onClick: () -> Unit, width: Dp = 150.dp, fill: Bool
     Column(
         (if (fill) Modifier.fillMaxWidth() else Modifier.width(width))
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(UiSettings.coverCorner.dp))
             .hoverable(source)
             .clickable(interactionSource = source, indication = androidx.compose.material3.ripple(), onClick = onClick)
             .padding(bottom = 6.dp),
@@ -209,7 +209,7 @@ fun PortraitCard(game: Game, onClick: () -> Unit, width: Dp = 150.dp, fill: Bool
             GameImage(
                 game.coverSrc(), game.name, 360,
                 (if (fill) Modifier.fillMaxWidth().aspectRatio(2f / 3f) else Modifier.width(width).height(width * 1.5f)),
-                RoundedCornerShape(20.dp),
+                RoundedCornerShape(UiSettings.coverCorner.dp),
             )
             if (showFavorite && game.favorite)
                 ShapeBadge(Icons.Rounded.Favorite, ExpressiveShapes.Cookie9, Modifier.align(Alignment.TopEnd).padding(8.dp), size = 34.dp)

@@ -116,8 +116,7 @@ private val googleSansFlex: FontFamily? = runCatching {
     FontFamily(f(400, FontWeight.Normal), f(500, FontWeight.Medium), f(600, FontWeight.SemiBold), f(700, FontWeight.Bold))
 }.getOrNull()
 
-private val appTypography = Typography().let { t ->
-    val ff = googleSansFlex
+private fun buildTypography(ff: FontFamily?): Typography = Typography().let { t ->
     fun TextStyle.g() = if (ff != null) copy(fontFamily = ff) else this
     t.copy(
         displayLarge = t.displayLarge.g(), displaySmall = t.displaySmall.g(),
@@ -131,6 +130,16 @@ private val appTypography = Typography().let { t ->
         labelLarge = t.labelLarge.copy(fontWeight = FontWeight.Bold).g(), labelMedium = t.labelMedium.g(), labelSmall = t.labelSmall.g(),
     )
 }
+
+/** Fuentes elegibles en Configuración → Apariencia. */
+enum class AppFont(val label: String) { flex("Google Sans Flex"), system("Sistema"), serif("Serif"), mono("Monoespaciada") }
+
+private val typographies = mapOf(
+    AppFont.flex to buildTypography(googleSansFlex),
+    AppFont.system to buildTypography(FontFamily.Default),
+    AppFont.serif to buildTypography(FontFamily.Serif),
+    AppFont.mono to buildTypography(FontFamily.Monospace),
+)
 
 private val appShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -146,13 +155,18 @@ fun LibraTheme(hue: Float, content: @Composable () -> Unit) =
 
 @Composable
 fun LibraTheme(seed: Int, content: @Composable () -> Unit) {
-    MaterialExpressiveTheme(
-        colorScheme = animatedScheme(schemeFor(seed, UiSettings.variant)),
-        motionScheme = MotionScheme.expressive(),
-        shapes = appShapes,
-        typography = appTypography,
-        content = content,
-    )
+    val base = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * UiSettings.uiScale, base.fontScale),
+    ) {
+        MaterialExpressiveTheme(
+            colorScheme = animatedScheme(schemeFor(seed, UiSettings.variant)),
+            motionScheme = if (UiSettings.calmMotion) MotionScheme.standard() else MotionScheme.expressive(),
+            shapes = appShapes,
+            typography = typographies.getValue(UiSettings.font),
+            content = content,
+        )
+    }
 }
 
 /** Transición suave de todos los colores al cambiar de juego. */

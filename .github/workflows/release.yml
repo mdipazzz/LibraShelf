@@ -24,8 +24,8 @@ on:
         required: false
 
 env:
-  CALMA_MIN: 60        # minutos sin cambios antes de publicar una nightly
-  NIGHTLY_GUARDAR: 5   # cuántas nightly se conservan (las más viejas se borran)
+  CALMA_MIN: 5         # minutos sin cambios antes de publicar una nightly
+  NIGHTLY_GUARDAR: 1   # cuántas nightly se conservan: solo la más nueva (al publicar una, se borra la anterior)
 
 permissions:
   contents: write

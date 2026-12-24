@@ -149,7 +149,7 @@ object Achievements {
         }
     }
 
-    suspend fun fetch(gameId: String, appId: Int): List<Achievement> = withContext(Dispatchers.IO) {
+    suspend fun fetch(gameId: String, appId: Int, exePath: String? = null): List<Achievement> = withContext(Dispatchers.IO) {
         val id = SteamAccount.id.takeIf { it.isNotBlank() }
         val errors = mutableListOf<String>()
         var items: List<Achievement>? = null
@@ -159,7 +159,7 @@ object Achievements {
                 items = runCatching { fromWeb(id, appId, SteamAccount.apiKey) }.getOrElse { errors += it.message ?: ""; null }
         }
         // Último recurso: los archivos que el cliente de Steam guarda en este equipo (sirve con perfil privado).
-        if (items == null) items = SteamLocalAch.read(appId)?.also { errors.clear() }
+        if (items == null) items = (LocalEmuAch.read(appId, exePath) ?: SteamLocalAch.read(appId))?.also { errors.clear() }
         if (items == null) throw Exception(
             (if (id == null) listOf("Inicia sesión con Steam en Configuración → Cuenta → Steam.") else errors.filter { it.isNotBlank() } +
                 "Tampoco hay datos locales de Steam para este juego (ábrelo una vez en Steam).").joinToString("\n"))
@@ -191,7 +191,7 @@ suspend fun Library.fetchAchievements(gameId: String): String? {
     else "No encontré «${g.name}» en RetroAchievements (o no tiene logros). Puedes enlazarlo a mano desde Editar."
     val appId = g.steamAppId ?: return "Este juego no es de Steam."
     return try {
-        val list = Achievements.fetch(gameId, appId)
+        val list = Achievements.fetch(gameId, appId, g.exePath)
         update(g.copy(achievementsDone = list.count { it.unlocked }, achievementsTotal = list.size))
         null
     } catch (e: Exception) { e.message ?: "Error al leer los logros." }
@@ -311,6 +311,7 @@ fun AchievementsScreen(lib: Library, gameId: String, onBack: () -> Unit, modifie
     var sort by remember { mutableStateOf(AchSort.steam) }
     var sortMenu by remember { mutableStateOf(false) }
     var custom by remember { mutableStateOf(false) }
+    var linkOpen by remember { mutableStateOf(false) }
 
     fun refresh() {
         loading = true; error = null
@@ -407,6 +408,8 @@ fun AchievementsScreen(lib: Library, gameId: String, onBack: () -> Unit, modifie
             }
 
             error?.let { Text(it, color = cs.error, style = tp.bodyMedium, modifier = Modifier.padding(vertical = 8.dp)) }
+            if (error != null && game.source == GameSource.manual) TextButton(onClick = { linkOpen = true }) { Text("Vincular con otro juego de Steam") }
+            if (linkOpen) SteamLinkDialog(lib, game, { linkOpen = false }) { refresh() }
             if (items.isEmpty() && !loading && error == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -414,7 +417,12 @@ fun AchievementsScreen(lib: Library, gameId: String, onBack: () -> Unit, modifie
                             Icon(Icons.Rounded.EmojiEvents, null, Modifier.size(40.dp), tint = cs.onPrimaryContainer)
                         }
                         Spacer(Modifier.height(12.dp))
-                        Text(if (game.steamAppId == null && RaLinks.get(game.id) == null && EmuLaunch.linkOf(game) == null && game.newgroundsAppId.isBlank()) "Solo los juegos de Steam, RetroAchievements o Newgrounds tienen logros." else "Sin logros todavía.", color = cs.onSurfaceVariant)
+                        val noSource = game.steamAppId == null && RaLinks.get(game.id) == null && EmuLaunch.linkOf(game) == null && game.newgroundsAppId.isBlank()
+                        Text(if (noSource) "Solo los juegos de Steam, RetroAchievements o Newgrounds tienen logros." else "Sin logros todavía.", color = cs.onSurfaceVariant)
+                        if (game.source == GameSource.manual) {
+                            Spacer(Modifier.height(10.dp))
+                            FilledTonalButton(onClick = { linkOpen = true }) { Text("Vincular con Steam") }
+                        }
                     }
                 }
             }

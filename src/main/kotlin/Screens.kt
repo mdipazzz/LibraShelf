@@ -424,8 +424,10 @@ fun LibraryGrid(lib: Library, modifier: Modifier = Modifier, onOpen: (String) ->
             Spacer(Modifier.height(14.dp))
             if (games.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Ningún juego coincide con tu búsqueda.", color = cs.onSurfaceVariant)
-            } else androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                androidx.compose.foundation.lazy.grid.GridCells.Adaptive(180.dp),
+            } else androidx.compose.foundation.lazy.grid.rememberLazyGridState().let { gridState -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                androidx.compose.foundation.lazy.grid.GridCells.Adaptive(UiSettings.coverSize.dp),
+                modifier = Modifier.smoothWheel(gridState),
+                state = gridState,
                 contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 90.dp, top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
@@ -433,7 +435,7 @@ fun LibraryGrid(lib: Library, modifier: Modifier = Modifier, onOpen: (String) ->
                     val g = games[i]
                     GameContextArea(lib, g) { PortraitCard(g, onClick = { onOpen(g.id) }, fill = true, showFavorite = true) }
                 }
-            }
+            } }
         }
     }
 }

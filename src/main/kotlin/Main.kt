@@ -287,7 +287,7 @@ fun App(lib: Library, fullscreen: Boolean, titleBar: @Composable (@Composable Ro
                 }
                 if (lib.collectionsOpen) CollectionsDialog(lib, onClose = { lib.collectionsOpen = false })
                 if (lib.metadataOpen) MetadataDialog(lib, onClose = { lib.metadataOpen = false })
-                if (StoreImportUi.open) StoreImportDialog(lib, onClose = { StoreImportUi.open = false }, onEmulators = { lib.settingsIntegrations = true; lib.settingsOpen = true })
+                if (StoreImportUi.open) StoreImportDialog(lib, onClose = { StoreImportUi.open = false }, onEmulators = { lib.settingsIntegrations = false; lib.settingsOpen = true })
                 UpdateHost()
                 SetupHost(lib)
                 lib.compatGameId?.let { id -> lib.byId(id)?.let { g -> CompatDialog(g, onClose = { lib.compatGameId = null }) } }
