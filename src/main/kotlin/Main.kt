@@ -287,6 +287,8 @@ fun App(lib: Library, fullscreen: Boolean, titleBar: @Composable (@Composable Ro
                 }
                 if (lib.collectionsOpen) CollectionsDialog(lib, onClose = { lib.collectionsOpen = false })
                 if (lib.metadataOpen) MetadataDialog(lib, onClose = { lib.metadataOpen = false })
+                LaunchedEffect(Unit) { AchWatcher.run(lib) }
+                AchToastHost()
                 if (StoreImportUi.open) StoreImportDialog(lib, onClose = { StoreImportUi.open = false }, onEmulators = { lib.settingsIntegrations = false; lib.settingsOpen = true })
                 UpdateHost()
                 SetupHost(lib)

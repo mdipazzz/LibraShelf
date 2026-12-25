@@ -75,9 +75,13 @@ object UiSettings {
     var variant: ColorVariant get() = variantS; set(v) { variantS = v; Prefs.put("colorVariant", v.name) }
 }
 
+/** Fuentes de juegos: no salen en el menú lateral, se abren desde «Todas las bibliotecas». */
+private val LIB_SUBS get() = setOf(Section.steam, Section.epic, Section.gog, Section.msstore, Section.ubisoft, Section.ea, Section.playnite, Section.emulation)
+
 private enum class Section(val label: String, val icon: ImageVector, val blurb: String, val integ: Boolean, val group: String, val brand: String? = null) {
     appearance("Apariencia", Icons.Rounded.Palette, "Colores y detalles visuales", false, "Interfaz"),
     library("Biblioteca", Icons.Rounded.GridView, "Vista, detalle y carpetas de juegos", false, "Interfaz"),
+    achievements("Logros", Icons.Rounded.EmojiEvents, "Avisos al desbloquear un logro", false, "Interfaz"),
     gamepad("Mandos", Icons.Rounded.Gamepad, "Prueba de botones, sticks y gatillos", false, "Sistema"),
     updates("Actualizaciones", Icons.Rounded.SystemUpdate, "Buscar y instalar nuevas versiones", false, "Sistema"),
     storage("Almacenamiento", Icons.Rounded.Storage, "Espacio usado y limpieza de datos", false, "Almacenamiento y datos"),
@@ -87,13 +91,13 @@ private enum class Section(val label: String, val icon: ImageVector, val blurb: 
     steam("Steam", Icons.Rounded.ManageAccounts, "Cuenta, inicio de sesión y sincronización", false, "Bibliotecas", "steam"),
     epic("Epic Games", Icons.Rounded.SportsEsports, "Importar juegos instalados de Epic", false, "Bibliotecas", "epicgames"),
     gog("GOG", Icons.Rounded.SportsEsports, "Importar juegos instalados de GOG Galaxy", false, "Bibliotecas", "gogdotcom"),
-    msstore("Microsoft Store", Icons.Rounded.Store, "Importar juegos de la Store y Xbox", false, "Bibliotecas"),
-    ubisoft("Ubisoft Connect", Icons.Rounded.SportsEsports, "Importar juegos instalados de Ubisoft", false, "Bibliotecas"),
-    ea("EA App", Icons.Rounded.SportsEsports, "Importar juegos instalados de EA", false, "Bibliotecas"),
+    msstore("Microsoft Store", Icons.Rounded.Store, "Importar juegos de la Store y Xbox", false, "Bibliotecas", "xbox"),
+    ubisoft("Ubisoft Connect", Icons.Rounded.SportsEsports, "Importar juegos instalados de Ubisoft", false, "Bibliotecas", "ubisoft"),
+    ea("EA App", Icons.Rounded.SportsEsports, "Importar juegos instalados de EA", false, "Bibliotecas", "ea"),
     playnite("Playnite", Icons.Rounded.Download, "Importa tu biblioteca con horas, notas y multimedia", false, "Bibliotecas"),
     emulation("Emuladores", Icons.Rounded.VideogameAsset, "RetroArch y otros emuladores, ROMs", false, "Bibliotecas"),
     // Integraciones, agrupadas por lo que hacen.
-    artwork("SteamGridDB", Icons.Rounded.Image, "Portadas, banners, logos e iconos", true, "Contenido"),
+    artwork("SteamGridDB", Icons.Rounded.Image, "Portadas, banners, logos e iconos", true, "Contenido", "steamgriddb"),
     igdb("IGDB", Icons.Rounded.LibraryBooks, "Metadatos de los juegos", true, "Contenido", "igdb"),
     retroachievements("RetroAchievements", Icons.Rounded.EmojiEvents, "Logros de tus juegos emulados", true, "Logros"),
     newgrounds("Newgrounds", Icons.Rounded.Public, "Medallas de juegos de Newgrounds", true, "Logros"),
@@ -103,10 +107,10 @@ private enum class Section(val label: String, val icon: ImageVector, val blurb: 
 @Composable
 fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    val pool = Section.entries.filter { it.integ == integrations }
+    val pool = Section.entries.filter { it.integ == integrations && it !in LIB_SUBS }
     var section by remember(integrations) { mutableStateOf(pool.first()) }
     var query by remember(integrations) { mutableStateOf("") }
-    val shown = pool.filter { query.isBlank() || it.label.contains(query, true) || it.blurb.contains(query, true) }
+    val shown = (if (query.isBlank()) pool else Section.entries.filter { it.integ == integrations }).filter { query.isBlank() || it.label.contains(query, true) || it.blurb.contains(query, true) }
     val noRipple = remember { MutableInteractionSource() }
     // Velo oscuro + panel flotante, como un diálogo grande.
     Box(
@@ -139,7 +143,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                             Text(group, style = MaterialTheme.typography.labelLarge, color = cs.primary,
                                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
                             items.forEachIndexed { i, s ->
-                                val sel = s == section
+                                val sel = s == section || (s == Section.libraries && section in LIB_SUBS)
                                 val shape = RoundedCornerShape(
                                     topStart = if (i == 0) 24.dp else 8.dp, topEnd = if (i == 0) 24.dp else 8.dp,
                                     bottomStart = if (i == items.lastIndex) 24.dp else 8.dp, bottomEnd = if (i == items.lastIndex) 24.dp else 8.dp,
@@ -166,6 +170,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                 Surface(color = cs.surface, shape = RoundedCornerShape(28.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
                     Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                         Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (section in LIB_SUBS) IconButton(onClick = { section = Section.libraries }) { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
                             Text(section.label, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
                             IconButton(onClick = onBack) { Icon(Icons.Rounded.Close, "Cerrar") }
                         }
@@ -178,6 +183,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                                 when (s) {
                                     Section.appearance -> AppearanceSection()
                                     Section.library -> LibrarySection(lib)
+                                    Section.achievements -> AchievementsSettings()
                                     Section.libraries -> LibrariesOverview(lib) { section = it }
                                     Section.steam -> AccountsSection(lib)
                                     Section.epic -> LauncherImport(lib, GameSource.epic, "Epic Games Store", "Lee los juegos instalados de Epic en este equipo")
@@ -216,7 +222,7 @@ fun SettingsLabel(text: String) {
 }
 
 @Composable
-fun SettingsTile(title: String, subtitle: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}, below: (@Composable () -> Unit)? = null) {
+fun SettingsTile(title: String, subtitle: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}, below: (@Composable () -> Unit)? = null, leading: (@Composable () -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     Surface(
         color = cs.surfaceContainerHigh, shape = RoundedCornerShape(6.dp),
@@ -224,6 +230,7 @@ fun SettingsTile(title: String, subtitle: String? = null, onClick: (() -> Unit)?
     ) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                leading?.let { it(); Spacer(Modifier.width(16.dp)) }
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
                     if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
@@ -768,10 +775,36 @@ private fun LibrariesOverview(lib: Library, go: (Section) -> Unit) {
         val n = src?.let { counts[it] ?: 0 }
         SettingsTile(
             s.label, s.blurb, onClick = { go(s) },
+            leading = {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                    if (s.brand != null) Icon(androidx.compose.ui.res.painterResource("icons/${s.brand}.svg"), null, Modifier.size(24.dp), tint = cs.onSurface)
+                    else Icon(s.icon, null, Modifier.size(24.dp), tint = cs.onSurface)
+                }
+            },
             trailing = {
                 if (n != null) Text(if (n == 1) "1 juego" else "$n juegos", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                 Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
             },
         )
     }
+}
+
+
+@Composable
+private fun AchievementsSettings() {
+    SettingsLabel("Aviso al desbloquear")
+    SwitchTile("Avisar al conseguir un logro", "Aparece una tarjeta con el icono, el nombre y la rareza del logro mientras juegas (juegos con emulador de Steam)",
+        AchPopup.enabled) { AchPopup.enabled = it }
+    ChoiceTile("Posición", "Dónde aparece el aviso dentro de la ventana", ToastPos.entries, AchPopup.position, { it.label }, { AchPopup.position = it })
+    SliderTile("Duración", "Cuánto tiempo se queda en pantalla",
+        AchPopup.seconds, 2f..12f, "${AchPopup.seconds.toInt()} s", { AchPopup.seconds = (it * 2).toInt() / 2f }, { AchPopup.saveSeconds() })
+    SliderTile("Tamaño", "Escala de la tarjeta",
+        AchPopup.scale, 0.8f..1.4f, "${(AchPopup.scale * 100).toInt()} %", { AchPopup.scale = (it * 20).toInt() / 20f }, { AchPopup.saveScale() })
+    SettingsLabel("Detalles")
+    SwitchTile("Mostrar la rareza", "Porcentaje de jugadores que tienen el logro", AchPopup.rarity) { AchPopup.rarity = it }
+    SwitchTile("Sonido", "Un pitido del sistema al desbloquear", AchPopup.sound) { AchPopup.sound = it }
+    SwitchTile("Notificación de Windows", "Además, avisa con una notificación del sistema (se ve encima de los juegos en ventana)", AchPopup.windows) { AchPopup.windows = it }
+    SettingsLabel("Vista previa")
+    SettingsTile("Probar el aviso", "Muestra un logro de ejemplo con tus ajustes", onClick = { AchToast.test() },
+        trailing = { Icon(Icons.Rounded.EmojiEvents, null, tint = MaterialTheme.colorScheme.primary) })
 }

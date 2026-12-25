@@ -505,6 +505,7 @@ private fun AboutRow(lib: Library, game: Game, wide: Boolean) {
     val cs = MaterialTheme.colorScheme
     val hasAch = game.achievementsTotal > 0 || (game.id !in achNone && (game.steamAppId != null || game.newgroundsAppId.isNotBlank() || (RaLinks.get(game.id) != null || EmuLaunch.linkOf(game) != null)))
     val achW = 360.dp
+    LaunchedEffect(game.id) { lib.autoLinkSteamAch(game.id) }
     val info = buildList {
         add(InfoData(Icons.Rounded.Storefront, "Biblioteca", game.source.label))
         if (game.status != PlayStatus.none) add(InfoData(Icons.Rounded.Flag, "Estado", game.status.label))

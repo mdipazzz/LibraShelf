@@ -24,6 +24,7 @@ import java.io.File
  * Goldberg / GSE, CODEX, RUNE, DARKSiDERS u OnlineFix, y los nombres, descripciones e iconos del esquema del juego.
  */
 object LocalEmuAch {
+    private val schemaMem = HashMap<Int, List<Achievement>>()
     private data class Unlock(val unlocked: Boolean, val at: Long?)
 
     private fun roots(): List<File> {
@@ -115,7 +116,8 @@ object LocalEmuAch {
         for (f in jsons.filter { it.exists() }) runCatching { state.putAll(readJson(f)); found = true }
         for (f in inis.filter { it.exists() }) runCatching { state.putAll(readIni(f)); found = true }
         if (!found) return@withContext null
-        val schema = schemaNearExe(exePath) ?: schemaWeb(appId)
+        val schema = synchronized(schemaMem) { if (schemaMem.containsKey(appId)) schemaMem[appId] else null }
+            ?: (schemaNearExe(exePath) ?: schemaWeb(appId)).also { sc -> if (sc != null) synchronized(schemaMem) { schemaMem[appId] = sc } }
         val base = schema ?: state.keys.map { Achievement(it, it) }
         base.map { a -> state[a.apiName]?.let { a.copy(unlocked = it.unlocked, unlockedAt = it.at) } ?: a }
     }
@@ -174,4 +176,33 @@ fun SteamLinkDialog(lib: Library, game: Game, onDismiss: () -> Unit, onLinked: (
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
+}
+
+
+private val autoTried = java.util.Collections.synchronizedSet(HashSet<String>())
+private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
+
+/**
+ * Para un juego que no es de Steam y no tiene ninguna fuente de logros: busca su nombre en Steam y, solo si hay progreso
+ * de un emulador de Steam en este equipo, lo vincula solo. Si no encuentra nada, no cambia nada y la tarjeta no aparece.
+ */
+suspend fun Library.autoLinkSteamAch(gameId: String) {
+    val g = byId(gameId) ?: return
+    if (g.source == GameSource.steam || g.steamAppId != null || g.newgroundsAppId.isNotBlank()) return
+    if (RaLinks.get(g.id) != null || EmuLaunch.linkOf(g) != null) return
+    if (!autoTried.add(g.id)) return
+    runCatching {
+        val body = Http.get("https://store.steampowered.com/api/storesearch/?term=" + java.net.URLEncoder.encode(g.name, "UTF-8") + "&l=spanish&cc=us") ?: return
+        val a = JSONObject(body).optJSONArray("items") ?: return
+        val cands = List(a.length()) { a.getJSONObject(it).let { o -> o.getInt("id") to o.getString("name") } }.take(5)
+        val n = norm(g.name)
+        val ordered = cands.filter { norm(it.second) == n } + cands.filter { norm(it.second) != n && (norm(it.second).contains(n) || n.contains(norm(it.second))) }
+        for ((id, _) in ordered) {
+            if (LocalEmuAch.read(id, g.exePath) != null) {
+                byId(gameId)?.let { update(it.copy(steamAppId = id)) }
+                fetchAchievements(gameId)
+                return
+            }
+        }
+    }
 }
