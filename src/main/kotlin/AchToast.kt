@@ -35,8 +35,6 @@ object AchPopup {
     fun saveScale() { Prefs.put("achToastScale", sclS.toDouble()) }
     private var rarS by mutableStateOf(Prefs.bool("achToastRarity", true))
     var rarity: Boolean get() = rarS; set(v) { rarS = v; Prefs.put("achToastRarity", v) }
-    private var sndS by mutableStateOf(Prefs.bool("achToastSound", false))
-    var sound: Boolean get() = sndS; set(v) { sndS = v; Prefs.put("achToastSound", v) }
     private var winS by mutableStateOf(Prefs.bool("achToastWin", false))
     var windows: Boolean get() = winS; set(v) { winS = v; Prefs.put("achToastWin", v) }
 }
@@ -49,7 +47,7 @@ object AchToast {
 
     fun push(t: ToastData) {
         if (!AchPopup.enabled && !AchPopup.windows) return
-        if (AchPopup.sound) runCatching { java.awt.Toolkit.getDefaultToolkit().beep() }
+        AchSound.play()
         if (AchPopup.windows) winNotify(t)
         if (AchPopup.enabled) { if (current == null) current = t else queue.add(t) }
     }
@@ -174,5 +172,43 @@ object AchWatcher {
         fresh.sortedBy { it.unlockedAt ?: Long.MAX_VALUE }.forEach { a ->
             AchToast.push(ToastData(g.name, a.copy(percent = a.percent ?: cached?.get(a.apiName)?.percent), unlocked.size, list.size))
         }
+    }
+}
+
+
+/** Sonidos del aviso: tres incluidos (estilo PS5, Steam y Xbox, creados para LibraShelf) o un .wav tuyo. */
+enum class AchSoundKind(val label: String, val res: String?) {
+    none("Ninguno", null), ps5("PS5", "sounds/ach_ps5.wav"), steam("Steam", "sounds/ach_steam.wav"), xbox("Xbox", "sounds/ach_xbox.wav"), custom("Propio", null),
+}
+
+object AchSound {
+    private var kindS by mutableStateOf(runCatching { AchSoundKind.valueOf(Prefs.str("achSound", "steam")) }.getOrDefault(AchSoundKind.steam))
+    var kind: AchSoundKind get() = kindS; set(v) { kindS = v; Prefs.put("achSound", v.name) }
+    private var pathS by mutableStateOf(Prefs.str("achSoundPath", ""))
+    var customPath: String get() = pathS; set(v) { pathS = v; Prefs.put("achSoundPath", v) }
+    private var volS by mutableFloatStateOf(Prefs.double("achSoundVol", 0.8).toFloat())
+    var volume: Float get() = volS; set(v) { volS = v }
+    fun saveVolume() { Prefs.put("achSoundVol", volS.toDouble()) }
+
+    fun play() {
+        val k = kind
+        if (k == AchSoundKind.none) return
+        Thread {
+            runCatching {
+                val raw: java.io.InputStream = when {
+                    k == AchSoundKind.custom -> java.io.File(customPath).takeIf { it.isFile }?.inputStream() ?: return@runCatching
+                    else -> Thread.currentThread().contextClassLoader.getResourceAsStream(k.res!!) ?: return@runCatching
+                }
+                val ais = javax.sound.sampled.AudioSystem.getAudioInputStream(java.io.BufferedInputStream(raw))
+                val clip = javax.sound.sampled.AudioSystem.getClip()
+                clip.open(ais)
+                (clip.getControl(javax.sound.sampled.FloatControl.Type.MASTER_GAIN) as? javax.sound.sampled.FloatControl)?.let { c ->
+                    val db = 20f * kotlin.math.log10(volume.coerceIn(0.01f, 1f))
+                    c.value = db.coerceIn(c.minimum, c.maximum)
+                }
+                clip.addLineListener { e -> if (e.type == javax.sound.sampled.LineEvent.Type.STOP) clip.close() }
+                clip.start()
+            }
+        }.also { it.isDaemon = true }.start()
     }
 }

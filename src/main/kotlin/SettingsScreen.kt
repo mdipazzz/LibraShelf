@@ -802,8 +802,16 @@ private fun AchievementsSettings() {
         AchPopup.scale, 0.8f..1.4f, "${(AchPopup.scale * 100).toInt()} %", { AchPopup.scale = (it * 20).toInt() / 20f }, { AchPopup.saveScale() })
     SettingsLabel("Detalles")
     SwitchTile("Mostrar la rareza", "Porcentaje de jugadores que tienen el logro", AchPopup.rarity) { AchPopup.rarity = it }
-    SwitchTile("Sonido", "Un pitido del sistema al desbloquear", AchPopup.sound) { AchPopup.sound = it }
     SwitchTile("Notificación de Windows", "Además, avisa con una notificación del sistema (se ve encima de los juegos en ventana)", AchPopup.windows) { AchPopup.windows = it }
+    SettingsLabel("Sonido")
+    ChoiceTile("Sonido al desbloquear", "Estilos PS5, Steam y Xbox incluidos, o un archivo .wav tuyo", AchSoundKind.entries, AchSound.kind, { it.label }, { AchSound.kind = it; AchSound.play() })
+    if (AchSound.kind == AchSoundKind.custom) {
+        SettingsTile("Archivo de sonido", AchSound.customPath.ifBlank { "Ningún archivo elegido (formato .wav)" },
+            onClick = { Thread { nativePickFile("Elige un sonido (.wav)", listOf("wav"))?.let { AchSound.customPath = it; AchSound.play() } }.start() },
+            trailing = { Icon(Icons.Rounded.FolderOpen, null, tint = MaterialTheme.colorScheme.primary) })
+    }
+    if (AchSound.kind != AchSoundKind.none) SliderTile("Volumen", "Volumen del sonido del aviso",
+        AchSound.volume, 0.1f..1f, "${(AchSound.volume * 100).toInt()} %", { AchSound.volume = it }, { AchSound.saveVolume() })
     SettingsLabel("Vista previa")
     SettingsTile("Probar el aviso", "Muestra un logro de ejemplo con tus ajustes", onClick = { AchToast.test() },
         trailing = { Icon(Icons.Rounded.EmojiEvents, null, tint = MaterialTheme.colorScheme.primary) })
