@@ -102,7 +102,12 @@ fun androidx.compose.ui.window.ApplicationScope.AchOverlayWindow() {
     val pad = if (AchPopup.docked) 0f else 64f
     val wDp = 420f * sc + pad
     val hDp = 190f * sc + pad
-    val bnd = remember(t, AchPopup.position) { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
+    val dockedNow = AchPopup.docked
+    // Pegado: pantalla completa (esquina real, incluso sobre la barra de tareas). Flotante: área de trabajo, sin tapar la barra.
+    val bnd = remember(t, AchPopup.position, dockedNow) {
+        val ge = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+        if (dockedNow) ge.defaultScreenDevice.defaultConfiguration.bounds else ge.maximumWindowBounds
+    }
     val pos = AchPopup.position
     val x = when { pos.side && pos.end -> bnd.x + bnd.width - wDp; pos.side -> bnd.x.toFloat(); else -> bnd.x + (bnd.width - wDp) / 2f }
     val y = if (pos.bottom) bnd.y + bnd.height - hDp else bnd.y.toFloat()
@@ -199,6 +204,13 @@ object AchWatcher {
     private val stamps = HashMap<String, Long>()
 
     suspend fun run(lib: Library) {
+        // Al arrancar, intenta vincular solos los juegos sin fuente de logros (una vez por sesión y juego, con pausa entre búsquedas).
+        runCatching {
+            for (g in lib.games.toList()) {
+                if (g.source == GameSource.steam || g.steamAppId != null) continue
+                lib.autoLinkSteamAch(g.id); delay(1200)
+            }
+        }
         while (true) {
             runCatching {
                 withContext(Dispatchers.IO) {
