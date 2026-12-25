@@ -104,7 +104,7 @@ object Achievements {
     private fun tag(b: String, t: String) =
         Regex("<$t>(?:<!\\[CDATA\\[)?(.*?)(?:]]>)?</$t>", RegexOption.DOT_MATCHES_ALL).find(b)?.groupValues?.get(1)?.trim()
 
-    private suspend fun percentages(appId: Int): Map<String, Double> {
+    suspend fun percentages(appId: Int): Map<String, Double> {
         val body = Http.get("https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=$appId") ?: return emptyMap()
         return runCatching {
             val a = JSONObject(body).getJSONObject("achievementpercentages").getJSONArray("achievements")
@@ -408,7 +408,7 @@ fun AchievementsScreen(lib: Library, gameId: String, onBack: () -> Unit, modifie
             }
 
             error?.let { Text(it, color = cs.error, style = tp.bodyMedium, modifier = Modifier.padding(vertical = 8.dp)) }
-            if (error != null && game.source == GameSource.manual) TextButton(onClick = { linkOpen = true }) { Text("Vincular con otro juego de Steam") }
+            if (error != null && game.source != GameSource.steam) TextButton(onClick = { linkOpen = true }) { Text("Vincular con otro juego de Steam") }
             if (linkOpen) SteamLinkDialog(lib, game, { linkOpen = false }) { refresh() }
             if (items.isEmpty() && !loading && error == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -419,7 +419,7 @@ fun AchievementsScreen(lib: Library, gameId: String, onBack: () -> Unit, modifie
                         Spacer(Modifier.height(12.dp))
                         val noSource = game.steamAppId == null && RaLinks.get(game.id) == null && EmuLaunch.linkOf(game) == null && game.newgroundsAppId.isBlank()
                         Text(if (noSource) "Solo los juegos de Steam, RetroAchievements o Newgrounds tienen logros." else "Sin logros todavía.", color = cs.onSurfaceVariant)
-                        if (game.source == GameSource.manual) {
+                        if (game.source != GameSource.steam) {
                             Spacer(Modifier.height(10.dp))
                             FilledTonalButton(onClick = { linkOpen = true }) { Text("Vincular con Steam") }
                         }

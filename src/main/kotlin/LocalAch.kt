@@ -25,28 +25,48 @@ import java.io.File
  */
 object LocalEmuAch {
     private val schemaMem = HashMap<Int, List<Achievement>>()
+    private val pctMem = HashMap<Int, Map<String, Double>>()
     private data class Unlock(val unlocked: Boolean, val at: Long?)
 
-    private fun roots(): List<File> {
-        val appData = System.getenv("APPDATA")?.let { File(it) }
-        val pub = File(System.getenv("PUBLIC") ?: "C:\\Users\\Public")
-        return listOfNotNull(appData, File(pub, "Documents"))
+    private val SKIP = setOf("packages", "microsoft", "google", "mozilla", "npm", "code", "discord", "jetbrains", "temp", "pip", "nvidia", "nvidia corporation",
+        "chrome", "edge", "slack", "spotify", "teams", "zoom", "obs-studio", "librashelf", "steam", "epic", "gradle", "kotlin")
+    private val found = java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, List<File>>>()
+
+    private fun scanRoots(): List<File> = listOfNotNull(
+        System.getenv("APPDATA"), System.getenv("PROGRAMDATA"), System.getenv("LOCALAPPDATA"),
+        (System.getenv("PUBLIC") ?: "C:\\Users\\Public") + "\\Documents",
+        System.getenv("USERPROFILE")?.let { "$it\\Documents" }, System.getenv("USERPROFILE")?.let { "$it\\Documents\\My Games" },
+    ).map { File(it) }.filter { it.isDirectory }
+
+    private fun findDirs(root: File, id: String, depth: Int, out: MutableList<File>) {
+        if (depth < 0) return
+        val kids = root.listFiles { f -> f.isDirectory } ?: return
+        for (k in kids) {
+            if (k.name == id) { out.add(k); continue }
+            if (depth > 0 && k.name.lowercase() !in SKIP) findDirs(k, id, depth - 1, out)
+        }
     }
 
-    private fun candidates(appId: Int): Pair<List<File>, List<File>> {
-        val id = appId.toString()
-        val appData = System.getenv("APPDATA")?.let { File(it) }
-        val docs = File(System.getenv("PUBLIC") ?: "C:\\Users\\Public", "Documents")
-        val json = listOfNotNull(
-            appData?.let { File(it, "Goldberg SteamEmu Saves/$id/achievements.json") },
-            appData?.let { File(it, "GSE Saves/$id/achievements.json") },
-        )
-        val ini = listOfNotNull(
-            File(docs, "Steam/CODEX/$id/achievements.ini"), File(docs, "Steam/RUNE/$id/achievements.ini"),
-            File(docs, "Steam/DARKSiDERS/$id/achievements.ini"), File(docs, "OnlineFix/$id/Stats/Achievements.ini"),
-            appData?.let { File(it, "Steam/CODEX/$id/achievements.ini") }, appData?.let { File(it, "Steam/RUNE/$id/achievements.ini") },
-        )
-        return json to ini
+    private fun achFilesIn(dir: File, depth: Int = 3): List<File> {
+        val out = ArrayList<File>()
+        fun walk(d: File, left: Int) {
+            for (f in d.listFiles() ?: return) {
+                if (f.isDirectory) { if (left > 0) walk(f, left - 1) }
+                else if (f.name.equals("achievements.ini", true) || f.name.equals("achievements.json", true)) out.add(f)
+            }
+        }
+        walk(dir, depth); return out
+    }
+
+    /** Archivos de progreso de logros de este AppID en el equipo (se busca una vez y se recuerda; si no hay, se reintenta cada minuto). */
+    fun files(appId: Int): List<File> {
+        val now = System.currentTimeMillis()
+        found[appId]?.let { (at, list) -> if (list.isNotEmpty() && list.all { it.exists() } || now - at < 60_000) return list }
+        val dirs = ArrayList<File>()
+        for (r in scanRoots()) findDirs(r, appId.toString(), 3, dirs)
+        val list = dirs.flatMap { achFilesIn(it) }.distinct()
+        found[appId] = now to list
+        return list
     }
 
     private fun readJson(f: File): Map<String, Unlock> {
@@ -111,16 +131,24 @@ object LocalEmuAch {
 
     /** Null si no hay ningún archivo de progreso de un emulador de Steam para este AppID. */
     suspend fun read(appId: Int, exePath: String?): List<Achievement>? = withContext(Dispatchers.IO) {
-        val (jsons, inis) = candidates(appId)
-        val state = LinkedHashMap<String, Unlock>(); var found = false
-        for (f in jsons.filter { it.exists() }) runCatching { state.putAll(readJson(f)); found = true }
-        for (f in inis.filter { it.exists() }) runCatching { state.putAll(readIni(f)); found = true }
-        if (!found) return@withContext null
+        val fs = files(appId)
+        if (fs.isEmpty()) return@withContext null
+        val state = LinkedHashMap<String, Unlock>()
+        for (f in fs) runCatching { state.putAll(if (f.extension.equals("json", true)) readJson(f) else readIni(f)) }
+        if (state.isEmpty()) return@withContext null
         val schema = synchronized(schemaMem) { if (schemaMem.containsKey(appId)) schemaMem[appId] else null }
             ?: (schemaNearExe(exePath) ?: schemaWeb(appId)).also { sc -> if (sc != null) synchronized(schemaMem) { schemaMem[appId] = sc } }
-        val base = schema ?: state.keys.map { Achievement(it, it) }
-        base.map { a -> state[a.apiName]?.let { a.copy(unlocked = it.unlocked, unlockedAt = it.at) } ?: a }
+        val pct = synchronized(pctMem) { pctMem[appId] } ?: runCatching { Achievements.percentages(appId) }.getOrDefault(emptyMap())
+            .also { if (it.isNotEmpty()) synchronized(pctMem) { pctMem[appId] = it } }
+        val base = schema ?: (if (pct.isNotEmpty()) pct.keys.filter { it in state || true }.map { Achievement(it, it) } else state.keys.map { Achievement(it, it) })
+        base.map { a ->
+            val u = state[a.apiName]
+            a.copy(unlocked = u?.unlocked ?: false, unlockedAt = u?.at, percent = pct[a.apiName] ?: a.percent)
+        }
     }
+
+    /** Archivos que hay que vigilar para detectar logros nuevos (fecha de modificación). */
+    fun stamp(appId: Int): Long = files(appId).sumOf { it.lastModified() + it.length() }
 }
 
 /** Vincula un juego manual a un AppID de Steam para poder ver sus logros. */

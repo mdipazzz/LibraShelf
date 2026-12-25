@@ -797,7 +797,15 @@ private fun AchievementsSettings() {
         AchPopup.enabled) { AchPopup.enabled = it }
     SwitchTile("Mostrar encima de los juegos", "Ventana propia siempre visible, para ver el aviso con un juego en ventana o sin bordes (no funciona con pantalla completa exclusiva)",
         AchPopup.overlay) { AchPopup.overlay = it }
-    ChoiceTile("Posición", "Dónde aparece el aviso en la pantalla", ToastPos.entries, AchPopup.position, { it.label }, { AchPopup.position = it })
+    var posOpen by remember { mutableStateOf(false) }
+    SettingsTile("Posición", "De qué esquina de la pantalla sale el aviso y hacia dónde se desliza",
+        trailing = {
+            Box {
+                FilledTonalButton(onClick = { posOpen = true }) { Text(AchPopup.position.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                SelectMenu(posOpen, { posOpen = false }, ToastPos.entries.map { it to it.label }, AchPopup.position, { AchPopup.position = it; posOpen = false })
+            }
+        })
+    SwitchTile("Pegado al borde", "La tarjeta sale pegada al borde de la pantalla, como en Steam, en vez de flotar con margen", AchPopup.docked) { AchPopup.docked = it }
     SliderTile("Duración", "Cuánto tiempo se queda en pantalla",
         AchPopup.seconds, 2f..12f, "${AchPopup.seconds.toInt()} s", { AchPopup.seconds = (it * 2).toInt() / 2f }, { AchPopup.saveSeconds() })
     SliderTile("Tamaño", "Escala de la tarjeta",

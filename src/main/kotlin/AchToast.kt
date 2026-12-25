@@ -14,12 +14,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Ajustes del aviso de logros (Configuración → Logros). */
 enum class ToastPos(val label: String, val align: Alignment) {
-    bottomEnd("Abajo der.", Alignment.BottomEnd), bottomCenter("Abajo centro", Alignment.BottomCenter),
-    topEnd("Arriba der.", Alignment.TopEnd), topCenter("Arriba centro", Alignment.TopCenter),
+    bottomEnd("Abajo a la derecha", Alignment.BottomEnd), bottomCenter("Abajo al centro", Alignment.BottomCenter), bottomStart("Abajo a la izquierda", Alignment.BottomStart),
+    topEnd("Arriba a la derecha", Alignment.TopEnd), topCenter("Arriba al centro", Alignment.TopCenter), topStart("Arriba a la izquierda", Alignment.TopStart);
+    val bottom get() = this == bottomEnd || this == bottomCenter || this == bottomStart
+    val side get() = this == bottomEnd || this == bottomStart || this == topEnd || this == topStart
+    val end get() = this == bottomEnd || this == topEnd
 }
 
 object AchPopup {
@@ -35,6 +40,8 @@ object AchPopup {
     fun saveScale() { Prefs.put("achToastScale", sclS.toDouble()) }
     private var rarS by mutableStateOf(Prefs.bool("achToastRarity", true))
     var rarity: Boolean get() = rarS; set(v) { rarS = v; Prefs.put("achToastRarity", v) }
+    private var dkS by mutableStateOf(Prefs.bool("achToastDocked", true))
+    var docked: Boolean get() = dkS; set(v) { dkS = v; Prefs.put("achToastDocked", v) }
     private var ovS by mutableStateOf(Prefs.bool("achToastOverlay", true))
     var overlay: Boolean get() = ovS; set(v) { ovS = v; Prefs.put("achToastOverlay", v) }
     private var winS by mutableStateOf(Prefs.bool("achToastWin", false))
@@ -92,17 +99,13 @@ fun androidx.compose.ui.window.ApplicationScope.AchOverlayWindow() {
     if (!AchPopup.enabled || !AchPopup.overlay) return
     val t = AchToast.current
     val sc = AchPopup.scale
-    val wDp = 420f * maxOf(1f, sc) + 64f
-    val hDp = 190f * maxOf(1f, sc) + 64f
-    val b = remember(t, AchPopup.position) { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
-    val x = when (AchPopup.position) {
-        ToastPos.bottomEnd, ToastPos.topEnd -> b.x + b.width - wDp - 12f
-        else -> b.x + (b.width - wDp) / 2f
-    }
-    val y = when (AchPopup.position) {
-        ToastPos.bottomEnd, ToastPos.bottomCenter -> b.y + b.height - hDp - 8f
-        else -> b.y + 8f
-    }
+    val pad = if (AchPopup.docked) 0f else 64f
+    val wDp = 420f * sc + pad
+    val hDp = 190f * sc + pad
+    val bnd = remember(t, AchPopup.position) { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
+    val pos = AchPopup.position
+    val x = when { pos.side && pos.end -> bnd.x + bnd.width - wDp; pos.side -> bnd.x.toFloat(); else -> bnd.x + (bnd.width - wDp) / 2f }
+    val y = if (pos.bottom) bnd.y + bnd.height - hDp else bnd.y.toFloat()
     val state = androidx.compose.ui.window.rememberDialogState(
         position = androidx.compose.ui.window.WindowPosition(x.dp, y.dp), size = androidx.compose.ui.unit.DpSize(wDp.dp, hDp.dp),
     )
@@ -122,7 +125,10 @@ fun androidx.compose.ui.window.ApplicationScope.AchOverlayWindow() {
 private fun AchToastLayer(modifier: Modifier = Modifier.fillMaxSize()) {
     val cs = MaterialTheme.colorScheme
     val tp = MaterialTheme.typography
-    Box(modifier.padding(24.dp), contentAlignment = AchPopup.position.align) {
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dens.density * AchPopup.scale, dens.fontScale)) {
+    val docked = AchPopup.docked
+    Box(modifier.padding(if (docked) 0.dp else (24 * 1f).dp), contentAlignment = AchPopup.position.align) {
         val t = AchToast.current
         var shown by remember { mutableStateOf(false) }
         var progress by remember { mutableStateOf(0f) }
@@ -135,17 +141,26 @@ private fun AchToastLayer(modifier: Modifier = Modifier.fillMaxSize()) {
             shown = false; delay(380)
             AchToast.next()
         }
-        val fromBottom = AchPopup.position == ToastPos.bottomEnd || AchPopup.position == ToastPos.bottomCenter
+        val pos = AchPopup.position
+        val fromRight = pos.end
         AnimatedVisibility(
             visible = shown && t != null,
-            enter = slideInVertically(spring(0.7f, 380f)) { if (fromBottom) it else -it } + fadeIn(tween(200)) + scaleIn(spring(0.7f, 380f), initialScale = 0.9f),
-            exit = slideOutVertically(tween(300)) { if (fromBottom) it / 2 else -it / 2 } + fadeOut(tween(260)),
+            enter = (if (pos.side) slideInHorizontally(spring(0.8f, 420f)) { if (fromRight) it else -it } else slideInVertically(spring(0.8f, 420f)) { if (pos.bottom) it else -it }) + fadeIn(tween(160)),
+            exit = (if (pos.side) slideOutHorizontally(tween(280)) { if (fromRight) it else -it } else slideOutVertically(tween(280)) { if (pos.bottom) it else -it }) + fadeOut(tween(220)),
         ) {
             if (t != null) {
-                val sc = AchPopup.scale
+                val big = 30.dp
+                val shape = if (!docked) RoundedCornerShape(big) else when (pos) {
+                    ToastPos.bottomEnd -> RoundedCornerShape(topStart = big)
+                    ToastPos.bottomStart -> RoundedCornerShape(topEnd = big)
+                    ToastPos.bottomCenter -> RoundedCornerShape(topStart = big, topEnd = big)
+                    ToastPos.topEnd -> RoundedCornerShape(bottomStart = big)
+                    ToastPos.topStart -> RoundedCornerShape(bottomEnd = big)
+                    ToastPos.topCenter -> RoundedCornerShape(bottomStart = big, bottomEnd = big)
+                }
                 Surface(
-                    color = cs.surfaceContainerHigh, shape = RoundedCornerShape(30.dp), tonalElevation = 6.dp, shadowElevation = 16.dp,
-                    modifier = Modifier.scale(sc).widthIn(min = 340.dp, max = 420.dp),
+                    color = cs.surfaceContainerHigh, shape = shape, tonalElevation = 6.dp, shadowElevation = if (docked) 0.dp else 16.dp,
+                    modifier = Modifier.width(420.dp),
                 ) {
                     Column {
                         Row(Modifier.padding(start = 18.dp, end = 22.dp, top = 18.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically,
@@ -175,48 +190,57 @@ private fun AchToastLayer(modifier: Modifier = Modifier.fillMaxSize()) {
             }
         }
     }
+    }
 }
 
-/** Mientras un juego está en marcha, vigila el progreso de su emulador de Steam y avisa de cada logro nuevo. */
+/** Vigila el progreso de los emuladores de Steam de los juegos vinculados y avisa de cada logro nuevo, aunque abras el juego por fuera. */
 object AchWatcher {
     private val seen = HashMap<String, Set<String>>()
+    private val stamps = HashMap<String, Long>()
 
     suspend fun run(lib: Library) {
-        var prev = emptySet<String>()
         while (true) {
-            val now = lib.running
-            (now - prev).forEach { seen.remove(it) }   // al abrir un juego se empieza de cero
-            for (id in now + prev) {
-                runCatching { check(lib, id, final = id !in now) }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    for (g in lib.games.toList()) {
+                        val appId = g.steamAppId ?: continue
+                        if (g.source == GameSource.steam) continue
+                        runCatching { check(lib, g.id, appId) }
+                    }
+                }
             }
-            prev = now
-            delay(4000)
+            delay(3000)
         }
     }
 
-    private suspend fun check(lib: Library, id: String, final: Boolean) {
+    private suspend fun check(lib: Library, id: String, appId: Int) {
+        val st = LocalEmuAch.stamp(appId)
+        if (st == 0L) return
+        if (stamps[id] == st) return
+        stamps[id] = st
         val g = lib.byId(id) ?: return
-        val appId = g.steamAppId ?: return
-        if (g.source == GameSource.steam) return
         val list = LocalEmuAch.read(appId, g.exePath) ?: return
         val unlocked = list.filter { it.unlocked }.map { it.apiName }.toSet()
         val before = seen[id]
         seen[id] = unlocked
-        if (final && before == null) return
-        if (before == null) return                 // primera lectura: sin avisos de lo que ya tenías
+        if (before == null) {                       // primera lectura: se guarda el estado actual sin avisar
+            if (g.achievementsDone != unlocked.size || g.achievementsTotal != list.size)
+                lib.update(g.copy(achievementsDone = unlocked.size, achievementsTotal = list.size))
+            return
+        }
         val fresh = list.filter { it.unlocked && it.apiName !in before }
         if (fresh.isEmpty()) return
-        val cached = Achievements.readCache(id)?.associateBy { it.apiName }
-        Achievements.write(id, list.map { a -> a.copy(percent = a.percent ?: cached?.get(a.apiName)?.percent) })
+        Achievements.write(id, list)
         lib.update((lib.byId(id) ?: g).copy(achievementsDone = unlocked.size, achievementsTotal = list.size))
+        var n = before.size
         fresh.sortedBy { it.unlockedAt ?: Long.MAX_VALUE }.forEach { a ->
-            AchToast.push(ToastData(g.name, a.copy(percent = a.percent ?: cached?.get(a.apiName)?.percent), unlocked.size, list.size))
+            n++
+            AchToast.push(ToastData(g.name, a, n, list.size))
         }
     }
 }
 
-
-/** Sonidos del aviso: tres incluidos (estilo PS5, Steam y Xbox, creados para LibraShelf) o un .wav tuyo. */
+/** Sonidos del aviso: el de LibraShelf, tres huecos (PS5, Steam y Xbox, que rellenas tú) o un .wav tuyo. */
 enum class AchSoundKind(val label: String, val res: String?) {
     none("Ninguno", null), libra("LibraShelf", "sounds/ach_librashelf.wav"), ps5("PS5", "sounds/ach_ps5.wav"), steam("Steam", "sounds/ach_steam.wav"), xbox("Xbox", "sounds/ach_xbox.wav"), custom("Propio", null),
 }
