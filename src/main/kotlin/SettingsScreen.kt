@@ -795,7 +795,9 @@ private fun AchievementsSettings() {
     SettingsLabel("Aviso al desbloquear")
     SwitchTile("Avisar al conseguir un logro", "Aparece una tarjeta con el icono, el nombre y la rareza del logro mientras juegas (juegos con emulador de Steam)",
         AchPopup.enabled) { AchPopup.enabled = it }
-    ChoiceTile("Posición", "Dónde aparece el aviso dentro de la ventana", ToastPos.entries, AchPopup.position, { it.label }, { AchPopup.position = it })
+    SwitchTile("Mostrar encima de los juegos", "Ventana propia siempre visible, para ver el aviso con un juego en ventana o sin bordes (no funciona con pantalla completa exclusiva)",
+        AchPopup.overlay) { AchPopup.overlay = it }
+    ChoiceTile("Posición", "Dónde aparece el aviso en la pantalla", ToastPos.entries, AchPopup.position, { it.label }, { AchPopup.position = it })
     SliderTile("Duración", "Cuánto tiempo se queda en pantalla",
         AchPopup.seconds, 2f..12f, "${AchPopup.seconds.toInt()} s", { AchPopup.seconds = (it * 2).toInt() / 2f }, { AchPopup.saveSeconds() })
     SliderTile("Tamaño", "Escala de la tarjeta",
@@ -804,7 +806,14 @@ private fun AchievementsSettings() {
     SwitchTile("Mostrar la rareza", "Porcentaje de jugadores que tienen el logro", AchPopup.rarity) { AchPopup.rarity = it }
     SwitchTile("Notificación de Windows", "Además, avisa con una notificación del sistema (se ve encima de los juegos en ventana)", AchPopup.windows) { AchPopup.windows = it }
     SettingsLabel("Sonido")
-    ChoiceTile("Sonido al desbloquear", "Estilos PS5, Steam y Xbox incluidos, o un archivo .wav tuyo", AchSoundKind.entries, AchSound.kind, { it.label }, { AchSound.kind = it; AchSound.play() })
+    var sndOpen by remember { mutableStateOf(false) }
+    SettingsTile("Sonido al desbloquear", "El de LibraShelf, PS5, Steam, Xbox o un archivo .wav tuyo",
+        trailing = {
+            Box {
+                FilledTonalButton(onClick = { sndOpen = true }) { Text(AchSound.kind.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                SelectMenu(sndOpen, { sndOpen = false }, AchSoundKind.entries.map { it to it.label }, AchSound.kind, { AchSound.kind = it; sndOpen = false; AchSound.play() })
+            }
+        })
     if (AchSound.kind == AchSoundKind.custom) {
         SettingsTile("Archivo de sonido", AchSound.customPath.ifBlank { "Ningún archivo elegido (formato .wav)" },
             onClick = { Thread { nativePickFile("Elige un sonido (.wav)", listOf("wav"))?.let { AchSound.customPath = it; AchSound.play() } }.start() },

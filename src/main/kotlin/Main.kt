@@ -103,6 +103,7 @@ fun main() = application {
     var focusTick by remember { mutableStateOf(0) }
     val showWindow: () -> Unit = { windowVisible = true; windowState.isMinimized = false; focusTick += 1 }
     LibraTray(lib, onShow = { showWindow() })
+    AchOverlayWindow()
     val requestClose: () -> Unit = { if (TraySettings.hideOnClose) windowVisible = false else exitApplication() }
     androidx.compose.runtime.SideEffect { AppActions.close = requestClose }
     Window(

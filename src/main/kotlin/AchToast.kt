@@ -35,6 +35,8 @@ object AchPopup {
     fun saveScale() { Prefs.put("achToastScale", sclS.toDouble()) }
     private var rarS by mutableStateOf(Prefs.bool("achToastRarity", true))
     var rarity: Boolean get() = rarS; set(v) { rarS = v; Prefs.put("achToastRarity", v) }
+    private var ovS by mutableStateOf(Prefs.bool("achToastOverlay", true))
+    var overlay: Boolean get() = ovS; set(v) { ovS = v; Prefs.put("achToastOverlay", v) }
     private var winS by mutableStateOf(Prefs.bool("achToastWin", false))
     var windows: Boolean get() = winS; set(v) { winS = v; Prefs.put("achToastWin", v) }
 }
@@ -77,12 +79,50 @@ object AchToast {
     }
 }
 
-/** Capa que muestra el aviso encima de toda la app; no intercepta clics. */
+/** Aviso dentro de la ventana de LibraShelf (solo si el aviso sobre otras ventanas está desactivado). */
 @Composable
 fun AchToastHost() {
+    if (AchPopup.overlay) return
+    AchToastLayer()
+}
+
+/** Ventana propia, siempre encima y sin marco, para ver el aviso sobre los juegos (en ventana o sin bordes). */
+@Composable
+fun androidx.compose.ui.window.ApplicationScope.AchOverlayWindow() {
+    if (!AchPopup.enabled || !AchPopup.overlay) return
+    val t = AchToast.current
+    val sc = AchPopup.scale
+    val wDp = 420f * maxOf(1f, sc) + 64f
+    val hDp = 190f * maxOf(1f, sc) + 64f
+    val b = remember(t, AchPopup.position) { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
+    val x = when (AchPopup.position) {
+        ToastPos.bottomEnd, ToastPos.topEnd -> b.x + b.width - wDp - 12f
+        else -> b.x + (b.width - wDp) / 2f
+    }
+    val y = when (AchPopup.position) {
+        ToastPos.bottomEnd, ToastPos.bottomCenter -> b.y + b.height - hDp - 8f
+        else -> b.y + 8f
+    }
+    val state = androidx.compose.ui.window.rememberDialogState(
+        position = androidx.compose.ui.window.WindowPosition(x.dp, y.dp), size = androidx.compose.ui.unit.DpSize(wDp.dp, hDp.dp),
+    )
+    LaunchedEffect(x, y, wDp, hDp) {
+        state.position = androidx.compose.ui.window.WindowPosition(x.dp, y.dp)
+        state.size = androidx.compose.ui.unit.DpSize(wDp.dp, hDp.dp)
+    }
+    androidx.compose.ui.window.DialogWindow(
+        onCloseRequest = {}, state = state, visible = t != null, title = "LibraShelf · logro",
+        undecorated = true, transparent = true, resizable = false, focusable = false, alwaysOnTop = true,
+    ) {
+        LibraTheme(0xFFB4536B.toInt()) { AchToastLayer(Modifier.fillMaxSize()) }
+    }
+}
+
+@Composable
+private fun AchToastLayer(modifier: Modifier = Modifier.fillMaxSize()) {
     val cs = MaterialTheme.colorScheme
     val tp = MaterialTheme.typography
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = AchPopup.position.align) {
+    Box(modifier.padding(24.dp), contentAlignment = AchPopup.position.align) {
         val t = AchToast.current
         var shown by remember { mutableStateOf(false) }
         var progress by remember { mutableStateOf(0f) }
@@ -178,11 +218,11 @@ object AchWatcher {
 
 /** Sonidos del aviso: tres incluidos (estilo PS5, Steam y Xbox, creados para LibraShelf) o un .wav tuyo. */
 enum class AchSoundKind(val label: String, val res: String?) {
-    none("Ninguno", null), ps5("PS5", "sounds/ach_ps5.wav"), steam("Steam", "sounds/ach_steam.wav"), xbox("Xbox", "sounds/ach_xbox.wav"), custom("Propio", null),
+    none("Ninguno", null), libra("LibraShelf", "sounds/ach_librashelf.wav"), ps5("PS5", "sounds/ach_ps5.wav"), steam("Steam", "sounds/ach_steam.wav"), xbox("Xbox", "sounds/ach_xbox.wav"), custom("Propio", null),
 }
 
 object AchSound {
-    private var kindS by mutableStateOf(runCatching { AchSoundKind.valueOf(Prefs.str("achSound", "steam")) }.getOrDefault(AchSoundKind.steam))
+    private var kindS by mutableStateOf(runCatching { AchSoundKind.valueOf(Prefs.str("achSound", "libra")) }.getOrDefault(AchSoundKind.libra))
     var kind: AchSoundKind get() = kindS; set(v) { kindS = v; Prefs.put("achSound", v.name) }
     private var pathS by mutableStateOf(Prefs.str("achSoundPath", ""))
     var customPath: String get() = pathS; set(v) { pathS = v; Prefs.put("achSoundPath", v) }
