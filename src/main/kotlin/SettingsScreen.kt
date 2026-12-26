@@ -114,7 +114,7 @@ private enum class Section(val label: String, val icon: ImageVector, val blurb: 
     artwork("SteamGridDB", Icons.Rounded.Image, "Portadas, banners, logos e iconos", true, "Contenido", "steamgriddb"),
     igdb("IGDB", Icons.Rounded.LibraryBooks, "Metadatos de los juegos", true, "Contenido", "igdb"),
     retroachievements("RetroAchievements", Icons.Rounded.EmojiEvents, "Logros de tus juegos emulados", true, "Logros"),
-    newgrounds("Newgrounds", Icons.Rounded.Public, "Medallas de juegos de Newgrounds", true, "Logros"),
+    newgrounds("Newgrounds", Icons.Rounded.Public, "Medallas de juegos de Newgrounds", true, "Logros", "newgrounds"),
     discord("Discord", Icons.Rounded.Forum, "Rich Presence mientras juegas", true, "Social", "discord"),
 }
 
