@@ -216,14 +216,19 @@ fun androidx.compose.ui.window.ApplicationScope.AchOverlayWindow() {
             dev.defaultConfiguration.bounds
         }
     }
-    val x = when { pos.side && pos.end -> bnd.x + bnd.width - wDp; pos.side -> bnd.x.toFloat(); else -> bnd.x + (bnd.width - wDp) / 2f }
-    val y = if (pos.bottom) bnd.y + bnd.height - hDp else bnd.y.toFloat()
+    // En reposo la ventana (que sigue abierta para estar lista sobre los juegos) se reduce a 1 px fuera de la pantalla:
+    // si no, un rectángulo transparente en la esquina se come los clics de la app (p. ej. el botón Guardar del editor).
+    val idle = items.isEmpty()
+    val x = if (idle) -10_000f else when { pos.side && pos.end -> bnd.x + bnd.width - wDp; pos.side -> bnd.x.toFloat(); else -> bnd.x + (bnd.width - wDp) / 2f }
+    val y = if (idle) -10_000f else if (pos.bottom) bnd.y + bnd.height - hDp else bnd.y.toFloat()
+    val ww = if (idle) 1f else wDp
+    val hh = if (idle) 1f else hDp
     val state = androidx.compose.ui.window.rememberDialogState(
-        position = androidx.compose.ui.window.WindowPosition(x.dp, y.dp), size = androidx.compose.ui.unit.DpSize(wDp.dp, hDp.dp),
+        position = androidx.compose.ui.window.WindowPosition(x.dp, y.dp), size = androidx.compose.ui.unit.DpSize(ww.dp, hh.dp),
     )
-    LaunchedEffect(x, y, wDp, hDp) {
+    LaunchedEffect(x, y, ww, hh) {
+        state.size = androidx.compose.ui.unit.DpSize(ww.dp, hh.dp)
         state.position = androidx.compose.ui.window.WindowPosition(x.dp, y.dp)
-        state.size = androidx.compose.ui.unit.DpSize(wDp.dp, hDp.dp)
     }
     androidx.compose.ui.window.DialogWindow(
         onCloseRequest = {}, state = state, visible = enabled, title = OVERLAY_TITLE,
