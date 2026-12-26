@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -117,7 +118,7 @@ private fun tabsFor(s: Section): List<String> = when (s) {
 @Composable
 fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    val pool = Section.entries.filter { it.integ == integrations && it !in LIB_SUBS }
+    val pool = Section.entries.filter { it.integ == integrations && it !in LIB_SUBS && it != Section.achlook }
     var section by remember(integrations) { mutableStateOf(pool.first()) }
     var query by remember(integrations) { mutableStateOf("") }
     var tab by remember(section) { mutableStateOf(0) }
@@ -154,7 +155,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                             Text(group, style = MaterialTheme.typography.labelLarge, color = cs.primary,
                                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
                             items.forEachIndexed { i, s ->
-                                val sel = s == section || (s == Section.libraries && section in LIB_SUBS)
+                                val sel = s == section || (s == Section.libraries && section in LIB_SUBS) || (s == Section.appearance && section == Section.achlook)
                                 val shape = RoundedCornerShape(
                                     topStart = if (i == 0) 24.dp else 8.dp, topEnd = if (i == 0) 24.dp else 8.dp,
                                     bottomStart = if (i == items.lastIndex) 24.dp else 8.dp, bottomEnd = if (i == items.lastIndex) 24.dp else 8.dp,
@@ -181,7 +182,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                 Surface(color = cs.surface, shape = RoundedCornerShape(28.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
                     Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                         Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (section in LIB_SUBS) IconButton(onClick = { section = Section.libraries }) { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
+                            if (section in LIB_SUBS || section == Section.achlook) IconButton(onClick = { section = if (section == Section.achlook) Section.appearance else Section.libraries }) { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
                             Text(section.label, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
                             IconButton(onClick = onBack) { Icon(Icons.Rounded.Close, "Cerrar") }
                         }
@@ -196,7 +197,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
                               SegmentedColumn(Modifier.fillMaxWidth()) {
                                 when (s) {
-                                    Section.appearance -> AppearanceSection(tab)
+                                    Section.appearance -> AppearanceSection(tab) { section = it }
                                     Section.library -> LibrarySection(lib, tab)
                                     Section.achievements -> AchievementsSettings(tab)
                                     Section.achlook -> AchievementsLook(tab)
@@ -292,7 +293,7 @@ fun SliderTile(title: String, subtitle: String, value: Float, range: ClosedFloat
 // ── Secciones ─────────────────────────────────────────────────────────
 
 @Composable
-private fun AppearanceSection(tab: Int) {
+private fun AppearanceSection(tab: Int, open: (Section) -> Unit) {
     if (tab == 0) {
         SettingsLabel("Idioma")
         SettingsTile("Idioma de la interfaz", "Español o inglés. Se aplica al instante.", below = {
@@ -336,6 +337,9 @@ private fun AppearanceSection(tab: Int) {
         SwitchTile("Animaciones sobrias", "Movimientos suaves y sin rebote en lugar de los expresivos", UiSettings.calmMotion) { UiSettings.calmMotion = it }
         SwitchTile("Barra flotante", "Accesos rápidos abajo: añadir, descargas y juego aleatorio",
             UiSettings.floatingBar) { UiSettings.floatingBar = it }
+        SettingsLabel("Logros")
+        SettingsTile("Personalización de los logros", "Color, fondo, forma, animación y qué muestra el aviso de los logros, y el aspecto de su lista",
+            onClick = { open(Section.achlook) }, trailing = { Icon(Icons.Rounded.ChevronRight, null) })
     }
     if (tab == 3) {
         SettingsLabel("Portadas")
@@ -873,13 +877,36 @@ private fun AchievementsLook(tab: Int) {
     if (tab == 0) {
         SettingsLabel("Color y fondo del aviso")
         var colOpen by remember { mutableStateOf(false) }
-        SettingsTile("Color de la tarjeta", "Del icono del logro (paleta M3E de su imagen), del tema de la app o neutro",
+        SettingsTile("Color de la tarjeta", "Del icono del logro (paleta M3E de su imagen), un color propio solo para los logros o neutro",
             trailing = {
                 Box {
                     FilledTonalButton(onClick = { colOpen = true }) { Text(AchPopup.colorMode.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
                     SelectMenu(colOpen, { colOpen = false }, ToastColor.entries.map { it to it.label }, AchPopup.colorMode, { AchPopup.colorMode = it; colOpen = false })
                 }
             })
+        if (AchPopup.colorMode != ToastColor.neutral) {
+            var varOpen by remember { mutableStateOf(false) }
+            SettingsTile("Variante de color", "Estilo de la paleta de los logros (independiente del tema de la app): " + AchPopup.variant.label, trailing = {
+                Box {
+                    FilledTonalButton(onClick = { varOpen = true }) { Text(AchPopup.variant.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                    SelectMenu(varOpen, { varOpen = false }, ColorVariant.entries.filter { it != ColorVariant.auto }.map { it to it.label }, AchPopup.variant, { AchPopup.variant = it; varOpen = false })
+                }
+            })
+            SettingsTile("Color base", if (AchPopup.colorMode == ToastColor.custom) "El color con el que se genera la paleta de los avisos" else "Solo se usa si el icono no tiene un color claro o no carga", below = {
+                Spacer(Modifier.height(10.dp))
+                val swatches = listOf(0xFFB4536B, 0xFFE53935, 0xFFF4511E, 0xFFFFB300, 0xFF7CB342, 0xFF00897B, 0xFF039BE5, 0xFF3949AB, 0xFF8E24AA, 0xFF6750A4, 0xFF8D6E63, 0xFF78909C).map { it.toInt() }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    swatches.forEach { c ->
+                        val sel = AchPopup.seed == c
+                        Box(
+                            Modifier.size(38.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(c))
+                                .then(if (sel) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                                .clickable { AchPopup.seed = c },
+                        )
+                    }
+                }
+            })
+        }
         var bgOpen by remember { mutableStateOf(false) }
         SettingsTile("Fondo", "Sólido, degradado, el icono difuminado o una aurora animada con los colores del icono",
             trailing = {
@@ -888,6 +915,8 @@ private fun AchievementsLook(tab: Int) {
                     SelectMenu(bgOpen, { bgOpen = false }, ToastBg.entries.map { it to it.label }, AchPopup.background, { AchPopup.background = it; bgOpen = false })
                 }
             })
+        if (AchPopup.background != ToastBg.solid) SliderTile("Tinte oscuro", "Oscurece el fondo del aviso para que el texto se lea mejor",
+            AchPopup.scrim, 0f..0.8f, "${(AchPopup.scrim * 100).toInt()} %", { AchPopup.scrim = (it * 20).toInt() / 20f }, { AchPopup.saveScrim() })
         SliderTile("Opacidad del fondo", "Transparencia de la tarjeta (100 % = sólida)",
             AchPopup.opacity, 0.5f..1f, "${(AchPopup.opacity * 100).toInt()} %", { AchPopup.opacity = (it * 20).toInt() / 20f }, { AchPopup.saveOpacity() })
         SettingsLabel("Forma y tamaño del aviso")

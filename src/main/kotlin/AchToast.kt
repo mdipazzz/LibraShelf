@@ -37,13 +37,15 @@ enum class ToastPos(val label: String, val align: Alignment) {
     val end get() = this == bottomEnd || this == topEnd
 }
 
-enum class ToastColor(val label: String) { icon("Del icono del logro"), theme("Del tema de la app"), neutral("Neutro") }
+enum class ToastColor(val label: String) { icon("Del icono del logro"), custom("Color propio"), neutral("Neutro") }
 enum class ToastAnim(val label: String) { slide("Deslizar"), bounce("Con rebote"), fade("Aparecer") }
 
 enum class ToastBg(val label: String) { solid("Sólido"), gradient("Degradado"), blur("Icono difuminado"), aurora("Aurora") }
 
 @Composable
 private fun ToastBackdrop(kind: ToastBg, cs: androidx.compose.material3.ColorScheme, img: androidx.compose.ui.graphics.ImageBitmap?, modifier: Modifier) {
+    Box(modifier) {
+    val modifier = Modifier.matchParentSize()
     when (kind) {
         ToastBg.solid -> {}
         ToastBg.gradient -> Box(modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(cs.primaryContainer, cs.tertiaryContainer, cs.secondaryContainer))))
@@ -64,13 +66,25 @@ private fun ToastBackdrop(kind: ToastBg, cs: androidx.compose.material3.ColorSch
             }.alpha(0.55f))
         }
     }
+    if (kind != ToastBg.solid) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = AchPopup.scrim)))
+    }
 }
 
 object AchPopup {
+    private var scrS by mutableFloatStateOf(Prefs.double("achToastScrim", 0.38).toFloat())
+    /** Velo negro sobre el fondo (degradado, difuminado, aurora) para que el texto se lea. */
+    var scrim: Float get() = scrS; set(v) { scrS = v }
+    fun saveScrim() { Prefs.put("achToastScrim", scrS.toDouble()) }
     private var bgS by mutableStateOf(runCatching { ToastBg.valueOf(Prefs.str("achToastBg", "aurora")) }.getOrDefault(ToastBg.aurora))
     var background: ToastBg get() = bgS; set(v) { bgS = v; Prefs.put("achToastBg", v.name) }
-    private var colS by mutableStateOf(runCatching { ToastColor.valueOf(Prefs.str("achToastColor", "icon")) }.getOrDefault(ToastColor.icon))
+    private var colS by mutableStateOf(runCatching { ToastColor.valueOf(Prefs.str("achToastColor", "icon").let { if (it == "theme") "custom" else it }) }.getOrDefault(ToastColor.icon))
     var colorMode: ToastColor get() = colS; set(v) { colS = v; Prefs.put("achToastColor", v.name) }
+    private var seedS by mutableIntStateOf(Prefs.int("achToastSeed", 0xFFB4536B.toInt()))
+    /** Color base cuando el modo es «Color propio» o el icono no aporta uno. */
+    var seed: Int get() = seedS; set(v) { seedS = v; Prefs.put("achToastSeed", v) }
+    private var varS by mutableStateOf(runCatching { ColorVariant.valueOf(Prefs.str("achToastVariant", "tonalSpot")) }.getOrDefault(ColorVariant.tonalSpot).let { if (it == ColorVariant.auto) ColorVariant.tonalSpot else it })
+    /** Variante de la paleta M3E de los avisos, independiente del tema de la app. */
+    var variant: ColorVariant get() = varS; set(v) { varS = v; Prefs.put("achToastVariant", v.name) }
     private var anS by mutableStateOf(runCatching { ToastAnim.valueOf(Prefs.str("achToastAnim", "slide")) }.getOrDefault(ToastAnim.slide))
     var anim: ToastAnim get() = anS; set(v) { anS = v; Prefs.put("achToastAnim", v.name) }
     private var shS by mutableStateOf(runCatching { AchShape.valueOf(Prefs.str("achToastShape", "")) }.getOrNull())
@@ -229,10 +243,11 @@ private fun AchToastLayer(modifier: Modifier = Modifier.fillMaxSize()) {
             val loaded by rememberImage(t.ach.icon, 64)
             val baseCs = MaterialTheme.colorScheme
             val mode = AchPopup.colorMode
-            val iconTint = mode == ToastColor.icon && loaded != null
-            val cs = if (iconTint) schemeFor(loaded!!.seed, UiSettings.variant) else baseCs
-            val bg = if (iconTint) cs.primaryContainer else if (mode == ToastColor.theme) cs.secondaryContainer else cs.surfaceContainerHigh
-            val fg = if (iconTint) cs.onPrimaryContainer else if (mode == ToastColor.theme) cs.onSecondaryContainer else cs.onSurface
+            val tintSeed = when (mode) { ToastColor.icon -> loaded?.seed ?: AchPopup.seed; ToastColor.custom -> AchPopup.seed; ToastColor.neutral -> null }
+            val iconTint = tintSeed != null
+            val cs = if (tintSeed != null) schemeFor(tintSeed, AchPopup.variant) else baseCs
+            val bg = if (iconTint) cs.primaryContainer else cs.surfaceContainerHigh
+            val fg = if (iconTint) cs.onPrimaryContainer else cs.onSurface
             val sub = fg.copy(alpha = 0.75f)
             val chip = fg.copy(alpha = 0.14f)
             val big = 30.dp
@@ -297,13 +312,24 @@ private fun AchToastLayer(modifier: Modifier = Modifier.fillMaxSize()) {
     }
 }
 
-/** Vigila el progreso de los emuladores de Steam y del cliente de Steam de los juegos vinculados, y avisa de cada logro nuevo. */
+/** Vigila en tiempo real Steam, RetroAchievements y Newgrounds y lanza los efectos (aviso, sonido, Windows) al instante. */
 object AchWatcher {
+    private const val POLL_MS = 700L          // archivos locales de Steam
+    private const val ONLINE_MS = 1_500L      // RetroAchievements y Steam online mientras juegas
+    private const val NG_MS = 2_500L          // Newgrounds (página HTML más pesada)
+    private const val BACKGROUND_MS = 15_000L // cuando el juego no está abierto desde LibraShelf
+
     private val seen = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
     private val stamps = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val lastEmuScan = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    private val lastOnline = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val wasRunning = java.util.Collections.synchronizedSet(HashSet<String>())
     private val pctRefreshing = java.util.Collections.synchronizedSet(HashSet<Int>())
+    private val checking = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    /** gameId → (fuente, logros conseguidos, total) para el estado mostrado en Integraciones. */
+    private val progress = java.util.concurrent.ConcurrentHashMap<String, Triple<String, Int, Int>>()
+    private val notes = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun note(id: String, msg: String?) { if (msg == null) notes.remove(id) else notes[id] = msg }
 
     suspend fun run(lib: Library) = coroutineScope {
         // Al arrancar, intenta vincular solos los juegos sin fuente de logros en paralelo, sin bloquear el vigilante.
@@ -311,6 +337,7 @@ object AchWatcher {
             runCatching {
                 for (g in lib.games.toList()) {
                     if (g.source == GameSource.steam || g.steamAppId != null) continue
+                    if (g.newgroundsAppId.isBlank()) lib.autoLinkRa(g)
                     lib.autoLinkSteamAch(g.id); delay(1200)
                 }
             }
@@ -319,61 +346,110 @@ object AchWatcher {
             runCatching {
                 coroutineScope {
                     for (g in lib.games.toList()) {
-                        val appId = g.steamAppId ?: continue
-                        launch(Dispatchers.IO) { runCatching { check(lib, g.id, appId) } }
+                        if (g.steamAppId == null && RaLinks.get(g.id) == null && g.newgroundsAppId.isBlank()) continue
+                        launch(Dispatchers.IO) { runCatching { check(lib, g.id) } }
                     }
                 }
             }
-            delay(1500)
+            delay(POLL_MS)
         }
     }
 
-    private suspend fun CoroutineScope.check(lib: Library, id: String, appId: Int) {
-        val g = lib.byId(id) ?: return
-        val now = System.currentTimeMillis()
-        val running = lib.isRunning(g.id)
-        val justLaunched = running && synchronized(wasRunning) { wasRunning.add(g.id) }
-        if (!running) synchronized(wasRunning) { wasRunning.remove(g.id) }
-        if (justLaunched || (running && (lastEmuScan[appId] ?: 0L) < now - 30_000)) {
-            LocalEmuAch.invalidate(appId)
-            lastEmuScan[appId] = now
-        }
-        val st = LocalEmuAch.stamp(appId)
-        if (st.isBlank() || st == "#") return
-        if (stamps[id] == st) return
-        val list = (LocalEmuAch.read(appId, g.exePath) ?: SteamLocalAch.read(appId)) ?: return
-        stamps[id] = st
-        // Los porcentajes ya cacheados en disco son instantáneos; la actualización de la red va en segundo plano.
-        if (pctRefreshing.add(appId)) launch(Dispatchers.IO) {
-            runCatching { Achievements.percentages(appId) }; pctRefreshing.remove(appId)
-        }
-        val pct = Achievements.cachedPercentages(appId)
-        val cache = Achievements.readCache(id)
-        val live = if (pct.isEmpty()) list else list.map { it.copy(percent = Achievements.pctFor(pct, it.apiName) ?: it.percent) }
-        // Nunca dejes que una fuente con menos datos ponga todos los logros a 0.
-        val final = Achievements.mergeUnlocks(live, cache)
-        val unlocked = final.filter { it.unlocked }.map { it.apiName.uppercase() }.toSet()
-        val cachedUnlocked = cache?.filter { it.unlocked }?.map { it.apiName.uppercase() }?.toSet()
-        val before = seen[id]?.let { s -> cachedUnlocked?.let { s + it } ?: s } ?: cachedUnlocked
-        seen[id] = unlocked
-        val changed = cache == null || cache.size != final.size || cachedUnlocked != unlocked
-        if (before == null) {                       // primera lectura: se guarda el estado actual sin avisar
+    private suspend fun CoroutineScope.check(lib: Library, id: String) {
+        if (checking.putIfAbsent(id, true) != null) return   // nunca solapar consultas del mismo juego
+        try {
+            val g = lib.byId(id) ?: return
+            val ra = RaLinks.get(id)
+            val isNg = ra == null && g.newgroundsAppId.isNotBlank() && NgPrefs.user.isNotBlank()
+            val steamId = if (ra == null && !isNg) g.steamAppId else null
+            val running = lib.isRunning(id)
+            val now = System.currentTimeMillis()
+            val justLaunched = running && synchronized(wasRunning) { wasRunning.add(id) }
+            if (!running) synchronized(wasRunning) { wasRunning.remove(id) }
+
+            // Línea base ANTES de consultar: Ra.achievements, Ng.medals y Achievements.online ya escriben el caché.
+            val prior = Achievements.readCache(id)
+            val interval = if (running) ONLINE_MS else BACKGROUND_MS
+            var list: List<Achievement>? = null
+            when {
+                ra != null -> {
+                    if (!RaPrefs.ready) note(id, "Faltan usuario o clave de RetroAchievements")
+                    if (RaPrefs.ready && (justLaunched || now - (lastOnline[id] ?: 0L) >= interval)) {
+                        lastOnline[id] = now
+                        val res = runCatching { Ra.achievements(id, ra.raId) }
+                        list = res.getOrNull()
+                        note(id, res.exceptionOrNull()?.message?.take(140))
+                    }
+                }
+                isNg -> if (justLaunched || now - (lastOnline[id] ?: 0L) >= (if (running) NG_MS else BACKGROUND_MS)) {
+                    lastOnline[id] = now
+                    val res = runCatching { Ng.medals(id, g.newgroundsAppId) }
+                    list = res.getOrNull()
+                    note(id, res.exceptionOrNull()?.message?.take(140))
+                }
+                steamId != null -> {
+                    if (justLaunched || (running && (lastEmuScan[steamId] ?: 0L) < now - 30_000)) {
+                        LocalEmuAch.invalidate(steamId)
+                        lastEmuScan[steamId] = now
+                    }
+                    val st = LocalEmuAch.stamp(steamId)
+                    if (st.isNotBlank() && st != "#" && stamps[id] != st) {
+                        val local = LocalEmuAch.read(steamId, g.exePath) ?: SteamLocalAch.read(steamId)
+                        if (local != null) {
+                            stamps[id] = st
+                            if (pctRefreshing.add(steamId)) launch(Dispatchers.IO) {
+                                runCatching { Achievements.percentages(steamId) }; pctRefreshing.remove(steamId)
+                            }
+                            list = local
+                        }
+                    }
+                    // Steam online mientras juegas: detecta desbloqueos en la nube o en otro equipo.
+                    if (running && SteamAccount.id.isNotBlank() && (justLaunched || now - (lastOnline[id] ?: 0L) >= ONLINE_MS)) {
+                        lastOnline[id] = now
+                        val net = runCatching { Achievements.online(id, steamId, g.exePath) }.getOrNull()
+                        list = if (list == null) net else net?.let { Achievements.mergeUnlocks(list!!, it) } ?: list
+                    }
+                }
+            }
+            val found = list
+            if (found == null) { publishStatus(null); return }
+            val pct = steamId?.let { Achievements.cachedPercentages(it) } ?: emptyMap()
+            val live = if (pct.isEmpty()) found else found.map { it.copy(percent = Achievements.pctFor(pct, it.apiName) ?: it.percent) }
+            // Nunca dejes que una fuente con menos datos ponga todos los logros a 0.
+            val final = Achievements.mergeUnlocks(live, prior)
+            val unlocked = final.filter { it.unlocked }.map { it.apiName.uppercase() }.toSet()
+            val priorUnlocked = prior?.filter { it.unlocked }?.map { it.apiName.uppercase() }?.toSet()
+            val before = seen[id]?.let { s -> priorUnlocked?.let { s + it } ?: s } ?: priorUnlocked
+            seen[id] = unlocked
+            val changed = prior == null || prior.size != final.size || priorUnlocked != unlocked
+            val fresh = if (before == null) emptyList() else final.filter { it.unlocked && it.apiName.uppercase() !in before }
             if (changed) {
                 Achievements.write(id, final)
-                lib.update(g.copy(achievementsDone = unlocked.size, achievementsTotal = final.size))
+                lib.update((lib.byId(id) ?: g).copy(achievementsDone = unlocked.size, achievementsTotal = final.size))
             }
-            return
-        }
-        val fresh = final.filter { it.unlocked && it.apiName.uppercase() !in before }
-        if (changed) {
-            Achievements.write(id, final)
-            lib.update((lib.byId(id) ?: g).copy(achievementsDone = unlocked.size, achievementsTotal = final.size))
-        }
-        var n = before.size
-        fresh.sortedBy { it.unlockedAt ?: Long.MAX_VALUE }.forEach { a ->
-            n++
-            AchToast.push(ToastData(g.name, a, n, final.size))
-        }
+            // Efectos inmediatos: sin esperas ni refrescos extra antes del aviso.
+            var n = before?.size ?: 0
+            fresh.sortedBy { it.unlockedAt ?: Long.MAX_VALUE }.forEach { a ->
+                n++
+                val toastAch = if (ra != null) {
+                    val pts = a.description.substringAfter("  ·  ", "").substringBefore(' ').toIntOrNull()
+                    a.copy(unlocked = true, description = a.description.substringBefore("  ·  ") + if (pts != null) "  ·  $pts pts" else "")
+                } else a.copy(unlocked = true)
+                AchToast.push(ToastData(g.name, toastAch, n, final.size))
+            }
+            val src = when { ra != null -> "RetroAchievements"; isNg -> "Newgrounds"; else -> "Steam" }
+            progress[id] = Triple(src, unlocked.size, final.size)
+            publishStatus(if (fresh.isNotEmpty()) "¡${fresh.size} nuevo(s) en ${g.name}!" else null)
+        } finally { checking.remove(id) }
+    }
+
+    private fun publishStatus(event: String?) {
+        val msg = "Vigilando en tiempo real · " + progress.values.groupBy({ it.first }, { it.second to it.third })
+            .entries.sortedBy { it.key }.joinToString(" · ") { (name, pairs) ->
+                "$name (${pairs.size} juegos): ${pairs.sumOf { it.first }}/${pairs.sumOf { it.second }}"
+            } + (if (event != null) " · $event" else "") +
+            (notes.values.firstOrNull()?.let { " · Aviso: $it" } ?: "")
+        if (RaLive.status != msg) RaLive.status = msg
     }
 }
 

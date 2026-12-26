@@ -80,10 +80,13 @@ object LocalEmuAch {
         return list
     }
 
-    /** Obliga a volver a localizar los archivos de progreso (p. ej. al arrancar el juego). */
+    /** Obliga a volver a localizar los archivos de progreso (p. ej. al arrancar el juego).
+     *  Si este AppID ya está indexado, basta con releer sus rutas: `stamp` detecta los cambios al instante sin otro barrido de 6 s. */
     fun invalidate(appId: Int) {
         found.remove(appId)
-        synchronized(this) { if (System.currentTimeMillis() - scanAt > 5_000) scanAt = 0L }
+        synchronized(this) {
+            if (byApp[appId].isNullOrEmpty() && System.currentTimeMillis() - scanAt > 5_000) scanAt = 0L
+        }
     }
 
     private fun readJson(f: File): Map<String, Unlock> {

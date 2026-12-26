@@ -172,7 +172,6 @@ fun App(lib: Library, fullscreen: Boolean, titleBar: @Composable (@Composable Ro
     val cover by rememberImage(selected?.coverSrc(), 600)
     LaunchedEffect(selected?.id) { selected?.id?.let { Prefs.put("lastSelected", it) } }
     DiscordEffect(lib)
-    RaLiveEffect(lib)
     DownloadsWatchEffect()
     androidx.compose.runtime.SideEffect { TitleExtras.content = { DownloadsChip(lib) } }
     PadEffect(lib, fullscreen) { onFullscreen(it) }

@@ -212,6 +212,20 @@ object Achievements {
         }
     }
 
+    /** Progreso online de Steam sin pedir porcentajes (para vigilar en tiempo real); fusiona con caché y local. */
+    suspend fun online(gameId: String, appId: Int, exePath: String? = null): List<Achievement>? = withContext(Dispatchers.IO) {
+        val sid = SteamAccount.id.takeIf { it.isNotBlank() } ?: return@withContext null
+        val fromNet = runCatching { fromCommunity(sid, appId) }.getOrElse {
+            if (SteamAccount.apiKey.isNotBlank()) runCatching { fromWeb(sid, appId, SteamAccount.apiKey) }.getOrNull() else null
+        } ?: return@withContext null
+        val local = LocalEmuAch.read(appId, exePath) ?: SteamLocalAch.read(appId)
+        val pct = cachedPercentages(appId)
+        val items = mergeUnlocks(fromNet, readCache(gameId), local)
+        val out = if (pct.isEmpty()) items else items.map { it.copy(percent = pctFor(pct, it.apiName) ?: it.percent) }
+        writeCache(gameId, out)
+        out
+    }
+
     suspend fun fetch(gameId: String, appId: Int, exePath: String? = null): List<Achievement> = withContext(Dispatchers.IO) {
         val id = SteamAccount.id.takeIf { it.isNotBlank() }
         val errors = mutableListOf<String>()
