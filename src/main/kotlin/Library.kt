@@ -321,6 +321,29 @@ class Library {
 
     fun isRunning(id: String) = id in running
 
+    /** Detecta en una sola pasada los juegos abiertos fuera de LibraShelf (Steam, escritorio…) para vigilarlos como «en juego». */
+    fun externalRunning(): Set<String> {
+        val cmds = ArrayList<String>()
+        runCatching {
+            ProcessHandle.allProcesses().use { stream ->
+                for (ph in stream) ph.info().command().orElse(null)?.lowercase()?.let { cmds.add(it) }
+            }
+        }
+        if (cmds.isEmpty()) return emptySet()
+        return games.filterNot { it.id in running }.filter { g ->
+            val dir = gameDir(g)?.replace('/', File.separatorChar)?.trimEnd(File.separatorChar)?.lowercase()?.plus(File.separator)
+            val pkg = storePackage(g)?.lowercase()
+            val extra = extraProcessNames(g)
+            val key = (g.name + " " + (g.exePath ?: "")).lowercase()
+            val minecraft = "minecraft" in key || "tlauncher" in key
+            cmds.any { cmd ->
+                (dir != null && cmd.startsWith(dir)) || (pkg != null && cmd.contains(pkg)) ||
+                    extra.any { cmd.endsWith("\\$it") || cmd.endsWith("/$it") } ||
+                    (minecraft && (cmd.endsWith("javaw.exe") || cmd.endsWith("java.exe")))
+            }
+        }.map { it.id }.toSet()
+    }
+
     /** Inserta sesiones (p. ej. de los juegos de prueba) en memoria y base de datos. */
     fun importSessions(list: List<GameSession>) {
         sessions = (list + sessions).sortedByDescending { it.start }

@@ -4,12 +4,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
 import javax.imageio.ImageIO
 
 /** Tu usuario de Newgrounds (sus medallas salen de la página pública `usuario.newgrounds.com/stats/medals`). */
@@ -74,13 +80,117 @@ object Ng {
 
     fun clearSaved() { runCatching { savedHtml.delete() } }
 
+    /** Fecha en que el usuario consiguió la medalla y número total de usuarios que la tienen. */
+    private data class Detail(val at: Long? = null, val count: Int? = null, val fetched: Long = 0L)
+
+    private const val DETAIL_TTL = 7L * 86_400_000L
+    private val detailCache = HashMap<String, Detail>()
+    private val detailLoading = java.util.Collections.synchronizedSet(HashSet<String>())
+    private var detailsLoaded = false
+    private val detailFile get() = File(AppPaths.dataDir, "achievements/ng/details.json")
+    private val detailMarkers = Regex("(unlocked\\s+by|unlocked\\s+this\\s+medal)", RegexOption.IGNORE_CASE)
+
+    private fun loadDetails() = synchronized(detailCache) {
+        if (detailsLoaded) return@synchronized
+        detailsLoaded = true
+        runCatching {
+            val o = JSONObject(detailFile.readText())
+            for (k in o.keys()) {
+                val d = o.getJSONObject(k)
+                detailCache[k] = Detail(
+                    d.optLong("at").takeIf { it > 0 }, d.optInt("count").takeIf { it > 0 }, d.optLong("fetched"),
+                )
+            }
+        }
+    }
+
+    private fun saveDetails() = runCatching {
+        synchronized(detailCache) {
+            detailFile.parentFile.mkdirs()
+            val o = JSONObject()
+            for ((k, d) in detailCache) {
+                o.put(k, JSONObject().put("at", d.at ?: 0L).put("count", d.count ?: 0).put("fetched", d.fetched))
+            }
+            detailFile.writeText(o.toString())
+        }
+    }
+
+    /** Detalle de la medalla (fecha de desbloqueo y «Unlocked by N users»); si NG Guard bloquea la petición directa, usa el lector de texto. */
+    private suspend fun detailHtml(id: String, user: String): String? {
+        val url = "https://www.newgrounds.com/ngio/medal/$id?detail=full&user=$user"
+        val direct = Http.get(url, headers)
+        if (direct != null && detailMarkers.containsMatchIn(direct)) return direct
+        return Http.get("https://r.jina.ai/$url")?.takeIf { detailMarkers.containsMatchIn(it) }
+    }
+
+    private fun parseDetail(html: String, user: String): Detail {
+        val at = Regex("([\\w.-]+)\\s+unlocked\\s+this\\s+medal\\s+(\\d{1,2})/(\\d{1,2})/(\\d{2,4})", RegexOption.IGNORE_CASE)
+            .find(html)?.takeIf { it.groupValues[1].equals(user, ignoreCase = true) }?.let { m ->
+                runCatching {
+                    var y = m.groupValues[4].toInt()
+                    if (y < 100) y += if (y >= 70) 1900 else 2000
+                    LocalDate.of(y, m.groupValues[2].toInt(), m.groupValues[3].toInt())
+                        .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                }.getOrNull()
+            }
+        val count = Regex("Unlocked\\s+by\\s+([\\d,]+)\\s+users?", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+        return Detail(at, count, System.currentTimeMillis())
+    }
+
+    /** Rellena en segundo plano los detalles que faltan o caducaron (máximo 4 peticiones a la vez). */
+    private suspend fun fetchMissingDetails(ids: List<String>, user: String) {
+        val now = System.currentTimeMillis()
+        val todo = synchronized(detailCache) {
+            ids.distinct().filter { id ->
+                val d = detailCache[id]
+                d == null || now - d.fetched > DETAIL_TTL
+            }
+        }
+        if (todo.isEmpty()) return
+        coroutineScope {
+            for (group in todo.chunked(4)) {
+                for (id in group) launch(Dispatchers.IO) {
+                    val html = detailHtml(id, user) ?: return@launch
+                    val d = parseDetail(html, user)
+                    if (d.at != null || d.count != null) synchronized(detailCache) { detailCache[id] = d }
+                }
+            }
+        }
+        saveDetails()
+    }
+
+    private fun refreshDetailsAsync(ids: List<String>, user: String) {
+        if (!detailLoading.add(user)) return
+        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            runCatching { fetchMissingDetails(ids, user) }
+            detailLoading.remove(user)
+        }
+    }
+
     suspend fun medals(gameId: String, gameInput: String): List<Achievement> {
         val game = gameId(gameInput).ifEmpty { throw Exception("Escribe la URL del juego en Newgrounds (newgrounds.com/portal/view/123456).") }
         val user = userName(NgPrefs.user).ifEmpty { throw Exception("Pon tu usuario de Newgrounds en Integraciones → Newgrounds.") }
         val html = html(user)
         val items = withContext(Dispatchers.Default) { parse(html, game) }
             ?: throw Exception("Ese juego no aparece en tu perfil: aún no tienes ninguna medalla de él.")
-        val out = withContext(Dispatchers.IO) { runCatching { withIcons(html, game, items) }.getOrDefault(items) }
+        val withIcons = withContext(Dispatchers.IO) { runCatching { withIcons(html, game, items) }.getOrDefault(items) }
+        loadDetails()
+        // Detalles (fecha y rareza) al instante desde el caché; lo que falte se descarga en segundo plano y aparece en el próximo sondeo.
+        refreshDetailsAsync(withIcons.map { it.apiName }, user)
+        val prior = Achievements.readCache(gameId)
+        // La medalla más conseguida del juego sirve de referencia para el % de jugadores.
+        val denom = synchronized(detailCache) { withIcons.mapNotNull { detailCache[it.apiName]?.count }.maxOrNull() } ?: 0
+        val out = withIcons.map { a ->
+            val d = synchronized(detailCache) { detailCache[a.apiName] }
+            val prev = prior?.firstOrNull { it.apiName == a.apiName }
+            val unlocked = a.unlocked || prev?.unlocked == true
+            a.copy(
+                unlocked = unlocked,
+                unlockedAt = if (unlocked) d?.at ?: prev?.unlockedAt else null,
+                percent = d?.count?.let { (it * 100.0 / denom).coerceAtMost(100.0) } ?: prev?.percent,
+            )
+        }
         Achievements.write(gameId, out)
         return out
     }

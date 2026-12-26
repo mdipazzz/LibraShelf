@@ -50,15 +50,16 @@ private fun streakDays(sessions: List<GameSession>): Int {
 @Composable
 fun StatsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    val sessions = lib.sessions
-    val games = lib.games
-    val totalSeconds = games.sumOf { it.playSeconds }
-    val played = remember(games) { games.filter { it.playSeconds > 0 }.sortedByDescending { it.playSeconds } }
+    // Copias: las sesiones y los juegos cambian desde otros hilos (p. ej. al cerrar un juego) mientras se dibuja.
+    val sessions = lib.sessions.toList()
+    val games = lib.games.toList()
+    val totalSeconds = games.sumOf { it.playSeconds.coerceAtLeast(0L) }
+    val played = remember(games) { games.filter { it.playSeconds > 0L }.sortedByDescending { it.playSeconds } }
     val streak = remember(sessions) { streakDays(sessions) }
     val months = remember(sessions) {
         val now = YearMonth.now()
         (5 downTo 0).map { now.minusMonths(it.toLong()) }.map { ym ->
-            ym to sessions.filter { YearMonth.from(dayOf(it.start)) == ym }.sumOf { it.seconds }
+            ym to sessions.filter { YearMonth.from(dayOf(it.start)) == ym }.sumOf { it.seconds.coerceAtLeast(0L) }
         }
     }
     val maxMonth = (months.maxOfOrNull { it.second } ?: 0L).coerceAtLeast(1L)
@@ -104,7 +105,7 @@ fun StatsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modifier)
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Box(
-                                            Modifier.fillMaxWidth(0.7f).height((6f + 120f * frac).dp)
+                                            Modifier.fillMaxWidth(0.7f).height((6f + 120f * frac.coerceIn(0f, 1f)).dp)
                                                 .background(if (i == months.lastIndex) cs.primary else cs.primaryContainer, RoundedCornerShape(14.dp))
                                         )
                                         Spacer(Modifier.height(6.dp))
@@ -133,7 +134,7 @@ fun StatsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modifier)
                                     GameImage(statIconSrc(g), g.name, 128, Modifier.size(34.dp), RoundedCornerShape(10.dp))
                                     Text(g.name, Modifier.weight(0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Box(Modifier.weight(1.2f).height(12.dp).background(cs.surfaceContainerHighest, CircleShape)) {
-                                        Box(Modifier.fillMaxWidth(frac.coerceIn(0.02f, 1f)).fillMaxHeight().background(cs.primary, CircleShape))
+                                        Box(Modifier.fillMaxWidth(if (frac.isNaN()) 0.02f else frac.coerceIn(0.02f, 1f)).fillMaxHeight().background(cs.primary, CircleShape))
                                     }
                                     Text(formatHoursMinutes(g.playSeconds), style = MaterialTheme.typography.labelLarge,
                                         color = cs.onSurfaceVariant, modifier = Modifier.widthIn(min = 80.dp))
@@ -163,7 +164,7 @@ fun StatsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modifier)
                                 }
                             }
                             if (sessions.isNotEmpty()) {
-                                val avg = sessions.sumOf { it.seconds } / sessions.size
+                                val avg = sessions.sumOf { it.seconds.coerceAtLeast(0L) } / sessions.size
                                 Text("Sesión media: ${formatHoursMinutes(avg)} · ${sessions.size} sesiones",
                                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                             }

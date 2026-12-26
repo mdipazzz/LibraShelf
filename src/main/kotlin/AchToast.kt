@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 
 /** Ajustes del aviso de logros (Configuración → Logros). */
@@ -128,9 +129,11 @@ object AchPopup {
 class ToastData(val game: String, val ach: Achievement, val done: Int, val total: Int)
 
 object AchToast {
-    var current by mutableStateOf<ToastData?>(null); private set
-    private val queue = java.util.concurrent.ConcurrentLinkedQueue<ToastData>()
+    data class Item(val id: Long, val data: ToastData)
 
+    /** Avisos activos: todos se muestran a la vez, sin esperar 6 s en cola entre logros. */
+    var active by mutableStateOf<List<Item>>(emptyList()); private set
+    private val seq = java.util.concurrent.atomic.AtomicLong()
     private val recent = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     fun push(t: ToastData) {
@@ -141,10 +144,10 @@ object AchToast {
         if (!AchPopup.enabled && !AchPopup.windows) return
         AchSound.play()
         if (AchPopup.windows) winNotify(t)
-        if (AchPopup.enabled) { if (current == null) current = t else queue.add(t) }
+        if (AchPopup.enabled) synchronized(this) { active = (active + Item(seq.incrementAndGet(), t)).takeLast(4) }
     }
 
-    fun next() { current = queue.poll() }
+    fun dismiss(id: Long) { synchronized(this) { active = active.filterNot { it.id == id } } }
 
     fun test() {
         val was = AchPopup.enabled
@@ -176,22 +179,43 @@ fun AchToastHost() {
     AchToastLayer()
 }
 
-/** Ventana propia, siempre encima y sin marco, para ver el aviso sobre los juegos (en ventana o sin bordes). */
+private const val OVERLAY_TITLE = "LibraShelf · logro"
+
+/** Reafirma HWND_TOPMOST sin robar el foco: los juegos a pantalla completa tapan las ventanas TOPMOST al entrar. */
+private fun assertOverlayTopmost() = runCatching {
+    for (w in java.awt.Window.getWindows()) {
+        if (w is java.awt.Dialog && w.title == OVERLAY_TITLE && w.isShowing) {
+            w.setAlwaysOnTop(false)
+            w.setAlwaysOnTop(true)
+        }
+    }
+}
+
+/** Ventana propia y persistente, siempre encima, para ver el aviso sobre juegos en ventana o a pantalla completa. */
 @Composable
 fun androidx.compose.ui.window.ApplicationScope.AchOverlayWindow() {
-    if (!AchPopup.enabled || !AchPopup.overlay) return
-    val t = AchToast.current
+    val enabled = AchPopup.enabled && AchPopup.overlay
+    val items = AchToast.active
     val sc = AchPopup.scale
     val pad = if (AchPopup.docked) 0f else 64f
-    val wDp = AchPopup.width * sc + pad
-    val hDp = (AchPopup.iconSize + 126f) * sc + pad
     val dockedNow = AchPopup.docked
-    // Pegado: pantalla completa (esquina real, incluso sobre la barra de tareas). Flotante: área de trabajo, sin tapar la barra.
-    val bnd = remember(t, AchPopup.position, dockedNow) {
-        val ge = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
-        if (dockedNow) ge.defaultScreenDevice.defaultConfiguration.bounds else ge.maximumWindowBounds
-    }
+    val count = items.size.coerceAtLeast(1)
+    val cardH = (AchPopup.iconSize + 126f) * sc
+    val gap = 10f * sc
+    val wDp = AchPopup.width * sc + pad
+    val hDp = cardH * count + gap * (count - 1) + pad
     val pos = AchPopup.position
+    // Pegado: pantalla completa real de la pantalla del cursor (incluso sobre la barra de tareas). Flotante: área de trabajo.
+    val bnd = remember(items.firstOrNull()?.id, pos, dockedNow) {
+        val ge = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+        if (!dockedNow) ge.maximumWindowBounds
+        else {
+            val pt = runCatching { java.awt.MouseInfo.getPointerInfo().location }.getOrNull()
+            val dev = ge.screenDevices.firstOrNull { d -> pt != null && d.defaultConfiguration.bounds.contains(pt) }
+                ?: ge.defaultScreenDevice
+            dev.defaultConfiguration.bounds
+        }
+    }
     val x = when { pos.side && pos.end -> bnd.x + bnd.width - wDp; pos.side -> bnd.x.toFloat(); else -> bnd.x + (bnd.width - wDp) / 2f }
     val y = if (pos.bottom) bnd.y + bnd.height - hDp else bnd.y.toFloat()
     val state = androidx.compose.ui.window.rememberDialogState(
@@ -202,111 +226,117 @@ fun androidx.compose.ui.window.ApplicationScope.AchOverlayWindow() {
         state.size = androidx.compose.ui.unit.DpSize(wDp.dp, hDp.dp)
     }
     androidx.compose.ui.window.DialogWindow(
-        onCloseRequest = {}, state = state, visible = t != null, title = "LibraShelf · logro",
+        onCloseRequest = {}, state = state, visible = enabled, title = OVERLAY_TITLE,
         undecorated = true, transparent = true, resizable = false, focusable = false, alwaysOnTop = true,
     ) {
-        LibraTheme(0xFFB4536B.toInt()) { AchToastLayer(Modifier.fillMaxSize()) }
+        // Mantiene el aviso encima aunque el juego pase a pantalla exclusiva después de haberlo mostrado.
+        LaunchedEffect(items.isNotEmpty()) {
+            if (items.isEmpty()) return@LaunchedEffect
+            while (true) { assertOverlayTopmost(); delay(200) }
+        }
+        if (items.isNotEmpty()) LibraTheme(0xFFB4536B.toInt()) { AchToastLayer(Modifier.fillMaxSize()) }
     }
 }
 
 @Composable
 private fun AchToastLayer(modifier: Modifier = Modifier.fillMaxSize()) {
-    val tp = MaterialTheme.typography
     val dens = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dens.density * AchPopup.scale, dens.fontScale)) {
     val docked = AchPopup.docked
     val pos = AchPopup.position
     Box(modifier.padding(if (docked) 0.dp else 24.dp), contentAlignment = pos.align) {
-        val t = AchToast.current
-        val enter = remember { Animatable(0f) }
-        val pop = remember { Animatable(0f) }
-        val bar = remember { Animatable(0f) }
-        LaunchedEffect(t) {
-            if (t == null) { enter.snapTo(0f); pop.snapTo(0f); bar.snapTo(0f); return@LaunchedEffect }
-            enter.snapTo(0f); pop.snapTo(0f); bar.snapTo(0f)
-            val total = (AchPopup.seconds * 1000).toInt().coerceAtLeast(1500)
-            val style = AchPopup.anim
-            launch {
-                when (style) {
-                    ToastAnim.slide -> enter.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 260f))
-                    ToastAnim.bounce -> enter.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = 200f))
-                    ToastAnim.fade -> enter.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
-                }
-            }
-            launch { delay(140); pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 380f)) }
-            launch { bar.animateTo(1f, tween(total, easing = LinearEasing)) }
-            delay(total.toLong())
-            enter.animateTo(0f, tween(340, easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)))
-            AchToast.next()
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = when { pos.side && pos.end -> Alignment.End; pos.side -> Alignment.Start; else -> Alignment.CenterHorizontally },
+        ) {
+            for (item in AchToast.active) key(item.id) { AchToastCard(item.id, item.data) }
         }
-        if (t != null) {
-            val loaded by rememberImage(t.ach.icon, 64)
-            val baseCs = MaterialTheme.colorScheme
-            val mode = AchPopup.colorMode
-            val tintSeed = when (mode) { ToastColor.icon -> loaded?.seed ?: AchPopup.seed; ToastColor.custom -> AchPopup.seed; ToastColor.neutral -> null }
-            val iconTint = tintSeed != null
-            val cs = if (tintSeed != null) schemeFor(tintSeed, AchPopup.variant) else baseCs
-            val bg = if (iconTint) cs.primaryContainer else cs.surfaceContainerHigh
-            val fg = if (iconTint) cs.onPrimaryContainer else cs.onSurface
-            val sub = fg.copy(alpha = 0.75f)
-            val chip = fg.copy(alpha = 0.14f)
-            val big = 30.dp
-            val shape = if (!docked) RoundedCornerShape(big) else when (pos) {
-                ToastPos.bottomEnd -> RoundedCornerShape(topStart = big)
-                ToastPos.bottomStart -> RoundedCornerShape(topEnd = big)
-                ToastPos.bottomCenter -> RoundedCornerShape(topStart = big, topEnd = big)
-                ToastPos.topEnd -> RoundedCornerShape(bottomStart = big)
-                ToastPos.topStart -> RoundedCornerShape(bottomEnd = big)
-                ToastPos.topCenter -> RoundedCornerShape(bottomStart = big, bottomEnd = big)
+    }
+    }
+}
+
+@Composable
+private fun AchToastCard(id: Long, t: ToastData) {
+    val tp = MaterialTheme.typography
+    val settle = remember { Animatable(0f) }
+    val leave = remember { Animatable(1f) }
+    val bar = remember { Animatable(0f) }
+    LaunchedEffect(id) {
+        // Visible desde el primer fotograma: solo un asiento breve de 140 ms, sin colas ni esperas.
+        launch { settle.animateTo(1f, tween(140, easing = FastOutSlowInEasing)) }
+        val total = (AchPopup.seconds * 1000).toInt().coerceAtLeast(1500)
+        launch { bar.animateTo(1f, tween(total, easing = LinearEasing)) }
+        delay((total - 280).coerceAtLeast(0).toLong())
+        leave.animateTo(0f, tween(280, easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)))
+        AchToast.dismiss(id)
+    }
+    val loaded by rememberImage(t.ach.icon, 64)
+    val baseCs = MaterialTheme.colorScheme
+    val mode = AchPopup.colorMode
+    val tintSeed = when (mode) { ToastColor.icon -> loaded?.seed ?: AchPopup.seed; ToastColor.custom -> AchPopup.seed; ToastColor.neutral -> null }
+    val iconTint = tintSeed != null
+    val cs = if (tintSeed != null) schemeFor(tintSeed, AchPopup.variant) else baseCs
+    val bg = if (iconTint) cs.primaryContainer else cs.surfaceContainerHigh
+    val fg = if (iconTint) cs.onPrimaryContainer else cs.onSurface
+    val sub = fg.copy(alpha = 0.75f)
+    val chip = fg.copy(alpha = 0.14f)
+    val docked = AchPopup.docked
+    val pos = AchPopup.position
+    val big = 30.dp
+    val shape = if (!docked) RoundedCornerShape(big) else when (pos) {
+        ToastPos.bottomEnd -> RoundedCornerShape(topStart = big)
+        ToastPos.bottomStart -> RoundedCornerShape(topEnd = big)
+        ToastPos.bottomCenter -> RoundedCornerShape(topStart = big, topEnd = big)
+        ToastPos.topEnd -> RoundedCornerShape(bottomStart = big)
+        ToastPos.topStart -> RoundedCornerShape(bottomEnd = big)
+        ToastPos.topCenter -> RoundedCornerShape(bottomStart = big, bottomEnd = big)
+    }
+    val style = AchPopup.anim
+    MaterialTheme(colorScheme = cs, typography = MaterialTheme.typography) {
+    Surface(
+        color = bg.copy(alpha = AchPopup.opacity), contentColor = fg, shape = shape,
+        shadowElevation = if (docked || AchPopup.opacity < 0.95f) 0.dp else 16.dp,
+        modifier = Modifier.width(AchPopup.width.dp).graphicsLayer {
+            val e = settle.value
+            alpha = leave.value * if (style == ToastAnim.fade) 0.75f + 0.25f * e else 1f
+            val off = (1f - e) * 14f
+            if (style != ToastAnim.fade) {
+                if (pos.side) translationX = off * (if (pos.end) 1f else -1f)
+                else translationY = off * (if (pos.bottom) 1f else -1f)
             }
-            val style = AchPopup.anim
-            MaterialTheme(colorScheme = cs, typography = MaterialTheme.typography) {
-            Surface(
-                color = bg.copy(alpha = AchPopup.opacity), contentColor = fg, shape = shape,
-                shadowElevation = if (docked || AchPopup.opacity < 0.95f) 0.dp else 16.dp,
-                modifier = Modifier.width(AchPopup.width.dp).graphicsLayer {
-                    val e = enter.value
-                    if (style == ToastAnim.fade) {
-                        alpha = e.coerceIn(0f, 1f); val s = 0.92f + 0.08f * e.coerceIn(0f, 1f); scaleX = s; scaleY = s
-                    } else {
-                        alpha = (e * 4f).coerceIn(0f, 1f)
-                        if (pos.side) translationX = (1f - e) * size.width * (if (pos.end) 1f else -1f)
-                        else translationY = (1f - e) * size.height * (if (pos.bottom) 1f else -1f)
-                    }
-                },
-            ) {
-                Box {
-                ToastBackdrop(AchPopup.background, cs, loaded?.image, Modifier.matchParentSize())
-                Column {
-                    Row(Modifier.padding(start = 18.dp, end = 22.dp, top = 18.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Box(Modifier.graphicsLayer { val p = pop.value; scaleX = p; scaleY = p; rotationZ = (1f - p) * -18f }) {
-                            AchIcon(t.ach.copy(unlocked = true), AchPopup.iconSize.dp, AchPopup.shape?.toShape())
-                        }
-                        Column(Modifier.weight(1f).graphicsLayer { alpha = ((enter.value - 0.25f) / 0.75f).coerceIn(0f, 1f) }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Rounded.EmojiEvents, null, Modifier.size(15.dp), tint = if (iconTint) cs.primary else baseCs.primary)
-                                Text("Logro desbloqueado", style = tp.labelMedium, color = if (iconTint) cs.primary else baseCs.primary, maxLines = 1)
-                            }
-                            Text(t.ach.name, style = tp.titleMedium, color = fg, maxLines = 2)
-                            if (AchPopup.showDesc && t.ach.description.isNotBlank()) Text(t.ach.description, style = tp.bodySmall, color = sub, maxLines = 2)
-                            val p = t.ach.percent
-                            val showRar = AchPopup.rarity && p != null
-                            if (AchPopup.showGame || showRar) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (AchPopup.showGame) Box(Modifier.weight(1f, fill = false).clip(CircleShape).background(chip).padding(horizontal = 10.dp, vertical = 3.dp)) {
-                                    Text("${t.done}/${t.total} · ${t.game}", style = tp.labelSmall, color = fg, maxLines = 1)
-                                }
-                                if (showRar && p != null) Box(Modifier.clip(CircleShape).background(if (p < 15) cs.tertiaryContainer else chip).padding(horizontal = 10.dp, vertical = 3.dp)) {
-                                    Text("%.1f %%".format(p), style = tp.labelSmall, color = if (p < 15) cs.onTertiaryContainer else fg)
-                                }
-                            }
-                        }
-                    }
-                    if (AchPopup.showBar) LinearProgressIndicator(progress = { 1f - bar.value }, Modifier.fillMaxWidth().height(3.dp), color = if (iconTint) cs.primary else baseCs.primary, trackColor = Color.Transparent, gapSize = 0.dp, drawStopIndicator = {})
+            val s = if (style == ToastAnim.bounce) 0.95f + 0.05f * e else if (style == ToastAnim.fade) 0.97f + 0.03f * e else 1f
+            scaleX = s; scaleY = s
+        },
+    ) {
+        Box {
+        ToastBackdrop(AchPopup.background, cs, loaded?.image, Modifier.matchParentSize())
+        Column {
+            Row(Modifier.padding(start = 18.dp, end = 22.dp, top = 18.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Box(Modifier.graphicsLayer { val p = 0.94f + 0.06f * settle.value; scaleX = p; scaleY = p; rotationZ = (1f - p) * -18f }) {
+                    AchIcon(t.ach.copy(unlocked = true), AchPopup.iconSize.dp, AchPopup.shape?.toShape())
                 }
+                Column(Modifier.weight(1f).graphicsLayer { alpha = leave.value }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.EmojiEvents, null, Modifier.size(15.dp), tint = if (iconTint) cs.primary else baseCs.primary)
+                        Text("Logro desbloqueado", style = tp.labelMedium, color = if (iconTint) cs.primary else baseCs.primary, maxLines = 1)
+                    }
+                    Text(t.ach.name, style = tp.titleMedium, color = fg, maxLines = 2)
+                    if (AchPopup.showDesc && t.ach.description.isNotBlank()) Text(t.ach.description, style = tp.bodySmall, color = sub, maxLines = 2)
+                    val p = t.ach.percent
+                    val showRar = AchPopup.rarity && p != null
+                    if (AchPopup.showGame || showRar) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (AchPopup.showGame) Box(Modifier.weight(1f, fill = false).clip(CircleShape).background(chip).padding(horizontal = 10.dp, vertical = 3.dp)) {
+                            Text("${t.done}/${t.total} · ${t.game}", style = tp.labelSmall, color = fg, maxLines = 1)
+                        }
+                        if (showRar && p != null) Box(Modifier.clip(CircleShape).background(if (p < 15) cs.tertiaryContainer else chip).padding(horizontal = 10.dp, vertical = 3.dp)) {
+                            Text("%.1f %%".format(p), style = tp.labelSmall, color = if (p < 15) cs.onTertiaryContainer else fg)
+                        }
+                    }
                 }
             }
-            }
+            if (AchPopup.showBar) LinearProgressIndicator(progress = { 1f - bar.value }, Modifier.fillMaxWidth().height(3.dp), color = if (iconTint) cs.primary else baseCs.primary, trackColor = Color.Transparent, gapSize = 0.dp, drawStopIndicator = {})
+        }
         }
     }
     }
@@ -314,10 +344,11 @@ private fun AchToastLayer(modifier: Modifier = Modifier.fillMaxSize()) {
 
 /** Vigila en tiempo real Steam, RetroAchievements y Newgrounds y lanza los efectos (aviso, sonido, Windows) al instante. */
 object AchWatcher {
-    private const val POLL_MS = 700L          // archivos locales de Steam
-    private const val ONLINE_MS = 1_500L      // RetroAchievements y Steam online mientras juegas
-    private const val NG_MS = 2_500L          // Newgrounds (página HTML más pesada)
-    private const val BACKGROUND_MS = 15_000L // cuando el juego no está abierto desde LibraShelf
+    private const val POLL_MS = 350L            // archivos locales de Steam
+    private const val ONLINE_MS = 1_000L        // RetroAchievements y Steam online mientras juegas
+    private const val NG_MS = 1_200L            // Newgrounds (página HTML más pesada)
+    private const val BACKGROUND_MS = 8_000L    // cuando el juego no está abierto
+    private const val EXTERNAL_SCAN_MS = 2_000L // detección de juegos lanzados fuera de LibraShelf
 
     private val seen = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
     private val stamps = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -325,13 +356,17 @@ object AchWatcher {
     private val lastOnline = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val wasRunning = java.util.Collections.synchronizedSet(HashSet<String>())
     private val pctRefreshing = java.util.Collections.synchronizedSet(HashSet<Int>())
-    private val checking = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val checking = java.util.concurrent.ConcurrentHashMap<String, Boolean>()       // camino local, rápido
+    private val checkingOnline = java.util.concurrent.ConcurrentHashMap<String, Boolean>() // consultas de red, independientes
+    /** Scope propio para la red: no bloquea el `coroutineScope` del bucle de sondeo ni se cancela con él. */
+    private var netScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     /** gameId → (fuente, logros conseguidos, total) para el estado mostrado en Integraciones. */
     private val progress = java.util.concurrent.ConcurrentHashMap<String, Triple<String, Int, Int>>()
     private val notes = java.util.concurrent.ConcurrentHashMap<String, String>()
     private fun note(id: String, msg: String?) { if (msg == null) notes.remove(id) else notes[id] = msg }
 
     suspend fun run(lib: Library) = coroutineScope {
+        netScope = CoroutineScope(coroutineContext + SupervisorJob())
         // Al arrancar, intenta vincular solos los juegos sin fuente de logros en paralelo, sin bloquear el vigilante.
         launch(Dispatchers.IO) {
             runCatching {
@@ -342,12 +377,20 @@ object AchWatcher {
                 }
             }
         }
+        var external = emptySet<String>()
+        var lastExternal = 0L
         while (true) {
+            val now = System.currentTimeMillis()
+            if (now - lastExternal >= EXTERNAL_SCAN_MS) {
+                external = runCatching { lib.externalRunning() }.getOrDefault(emptySet())
+                lastExternal = now
+            }
             runCatching {
                 coroutineScope {
                     for (g in lib.games.toList()) {
                         if (g.steamAppId == null && RaLinks.get(g.id) == null && g.newgroundsAppId.isBlank()) continue
-                        launch(Dispatchers.IO) { runCatching { check(lib, g.id) } }
+                        val runningNow = g.id in external
+                        launch(Dispatchers.IO) { runCatching { check(lib, g.id, runningNow) } }
                     }
                 }
             }
@@ -355,92 +398,102 @@ object AchWatcher {
         }
     }
 
-    private suspend fun CoroutineScope.check(lib: Library, id: String) {
-        if (checking.putIfAbsent(id, true) != null) return   // nunca solapar consultas del mismo juego
+    private suspend fun CoroutineScope.check(lib: Library, id: String, externalRunning: Boolean) {
+        if (checking.putIfAbsent(id, true) != null) return   // nunca solapar sondeos locales del mismo juego
         try {
             val g = lib.byId(id) ?: return
             val ra = RaLinks.get(id)
             val isNg = ra == null && g.newgroundsAppId.isNotBlank() && NgPrefs.user.isNotBlank()
             val steamId = if (ra == null && !isNg) g.steamAppId else null
-            val running = lib.isRunning(id)
+            val running = lib.isRunning(id) || externalRunning
             val now = System.currentTimeMillis()
             val justLaunched = running && synchronized(wasRunning) { wasRunning.add(id) }
             if (!running) synchronized(wasRunning) { wasRunning.remove(id) }
-
-            // Línea base ANTES de consultar: Ra.achievements, Ng.medals y Achievements.online ya escriben el caché.
-            val prior = Achievements.readCache(id)
             val interval = if (running) ONLINE_MS else BACKGROUND_MS
-            var list: List<Achievement>? = null
-            when {
-                ra != null -> {
-                    if (!RaPrefs.ready) note(id, "Faltan usuario o clave de RetroAchievements")
-                    if (RaPrefs.ready && (justLaunched || now - (lastOnline[id] ?: 0L) >= interval)) {
-                        lastOnline[id] = now
-                        val res = runCatching { Ra.achievements(id, ra.raId) }
-                        list = res.getOrNull()
-                        note(id, res.exceptionOrNull()?.message?.take(140))
-                    }
+
+            // 1) Camino local: no hace red, así que un HTTP lento nunca retrasa el aviso de Steam.
+            var local: List<Achievement>? = null
+            if (steamId != null) {
+                if (justLaunched || (running && (lastEmuScan[steamId] ?: 0L) < now - 30_000)) {
+                    LocalEmuAch.invalidate(steamId)
+                    lastEmuScan[steamId] = now
                 }
-                isNg -> if (justLaunched || now - (lastOnline[id] ?: 0L) >= (if (running) NG_MS else BACKGROUND_MS)) {
-                    lastOnline[id] = now
-                    val res = runCatching { Ng.medals(id, g.newgroundsAppId) }
-                    list = res.getOrNull()
-                    note(id, res.exceptionOrNull()?.message?.take(140))
-                }
-                steamId != null -> {
-                    if (justLaunched || (running && (lastEmuScan[steamId] ?: 0L) < now - 30_000)) {
-                        LocalEmuAch.invalidate(steamId)
-                        lastEmuScan[steamId] = now
-                    }
-                    val st = LocalEmuAch.stamp(steamId)
-                    if (st.isNotBlank() && st != "#" && stamps[id] != st) {
-                        val local = LocalEmuAch.read(steamId, g.exePath) ?: SteamLocalAch.read(steamId)
-                        if (local != null) {
-                            stamps[id] = st
-                            if (pctRefreshing.add(steamId)) launch(Dispatchers.IO) {
-                                runCatching { Achievements.percentages(steamId) }; pctRefreshing.remove(steamId)
-                            }
-                            list = local
+                val st = LocalEmuAch.stamp(steamId)
+                if (st.isNotBlank() && st != "#" && stamps[id] != st) {
+                    val found = LocalEmuAch.read(steamId, g.exePath) ?: SteamLocalAch.read(steamId)
+                    if (found != null) {
+                        stamps[id] = st
+                        if (pctRefreshing.add(steamId)) netScope.launch(Dispatchers.IO) {
+                            runCatching { Achievements.percentages(steamId) }; pctRefreshing.remove(steamId)
                         }
-                    }
-                    // Steam online mientras juegas: detecta desbloqueos en la nube o en otro equipo.
-                    if (running && SteamAccount.id.isNotBlank() && (justLaunched || now - (lastOnline[id] ?: 0L) >= ONLINE_MS)) {
-                        lastOnline[id] = now
-                        val net = runCatching { Achievements.online(id, steamId, g.exePath) }.getOrNull()
-                        list = if (list == null) net else net?.let { Achievements.mergeUnlocks(list!!, it) } ?: list
+                        local = found
                     }
                 }
+                if (local != null) publish(lib, g, ra, isNg, steamId, local, Achievements.readCache(id))
             }
-            val found = list
-            if (found == null) { publishStatus(null); return }
-            val pct = steamId?.let { Achievements.cachedPercentages(it) } ?: emptyMap()
-            val live = if (pct.isEmpty()) found else found.map { it.copy(percent = Achievements.pctFor(pct, it.apiName) ?: it.percent) }
-            // Nunca dejes que una fuente con menos datos ponga todos los logros a 0.
-            val final = Achievements.mergeUnlocks(live, prior)
-            val unlocked = final.filter { it.unlocked }.map { it.apiName.uppercase() }.toSet()
-            val priorUnlocked = prior?.filter { it.unlocked }?.map { it.apiName.uppercase() }?.toSet()
-            val before = seen[id]?.let { s -> priorUnlocked?.let { s + it } ?: s } ?: priorUnlocked
-            seen[id] = unlocked
-            val changed = prior == null || prior.size != final.size || priorUnlocked != unlocked
-            val fresh = if (before == null) emptyList() else final.filter { it.unlocked && it.apiName.uppercase() !in before }
-            if (changed) {
-                Achievements.write(id, final)
-                lib.update((lib.byId(id) ?: g).copy(achievementsDone = unlocked.size, achievementsTotal = final.size))
+
+            // 2) Red en un scope aparte: Ra.achievements / Ng.medals / Achievements.online pueden tardar hasta 25 s
+            //    y no deben bloquear el sondeo local ni el ciclo de sondeo de los demás juegos.
+            if (checkingOnline.putIfAbsent(id, true) != null) return
+            netScope.launch(Dispatchers.IO) {
+                try {
+                    val doOnline = when {
+                        ra != null -> {
+                            if (!RaPrefs.ready) note(id, "Faltan usuario o clave de RetroAchievements")
+                            RaPrefs.ready && (justLaunched || now - (lastOnline[id] ?: 0L) >= interval)
+                        }
+                        isNg -> justLaunched || now - (lastOnline[id] ?: 0L) >= (if (running) NG_MS else BACKGROUND_MS)
+                        steamId != null -> running && SteamAccount.id.isNotBlank() && (justLaunched || now - (lastOnline[id] ?: 0L) >= ONLINE_MS)
+                        else -> false
+                    }
+                    if (!doOnline) return@launch
+                    lastOnline[id] = now
+                    // Línea base ANTES de consultar: Ra.achievements, Ng.medals y Achievements.online ya escriben el caché.
+                    val before = Achievements.readCache(id)
+                    val net = when {
+                        ra != null -> runCatching { Ra.achievements(id, ra.raId) }.also { res -> note(id, res.exceptionOrNull()?.message?.take(140)) }.getOrNull()
+                        isNg -> runCatching { Ng.medals(id, g.newgroundsAppId) }.also { res -> note(id, res.exceptionOrNull()?.message?.take(140)) }.getOrNull()
+                        else -> runCatching { Achievements.online(id, steamId!!, g.exePath) }.getOrNull()
+                    }
+                    val after = Achievements.readCache(id)
+                    val found = if (net == null) after else Achievements.mergeUnlocks(net, before, after)
+                    publish(lib, g, ra, isNg, steamId, found, before)
+                } finally { checkingOnline.remove(id) }
             }
-            // Efectos inmediatos: sin esperas ni refrescos extra antes del aviso.
-            var n = before?.size ?: 0
-            fresh.sortedBy { it.unlockedAt ?: Long.MAX_VALUE }.forEach { a ->
-                n++
-                val toastAch = if (ra != null) {
-                    val pts = a.description.substringAfter("  ·  ", "").substringBefore(' ').toIntOrNull()
-                    a.copy(unlocked = true, description = a.description.substringBefore("  ·  ") + if (pts != null) "  ·  $pts pts" else "")
-                } else a.copy(unlocked = true)
-                AchToast.push(ToastData(g.name, toastAch, n, final.size))
-            }
-            val src = when { ra != null -> "RetroAchievements"; isNg -> "Newgrounds"; else -> "Steam" }
-            progress[id] = Triple(src, unlocked.size, final.size)
-            publishStatus(if (fresh.isNotEmpty()) "¡${fresh.size} nuevo(s) en ${g.name}!" else null)
         } finally { checking.remove(id) }
+    }
+
+    private fun publish(lib: Library, g: Game, ra: RaLink?, isNg: Boolean, steamId: Int?, found: List<Achievement>?, prior: List<Achievement>?) {
+        val id = g.id
+        if (found == null) { publishStatus(null); return }
+        val pct = steamId?.let { Achievements.cachedPercentages(it) } ?: emptyMap()
+        val live = if (pct.isEmpty()) found else found.map { it.copy(percent = Achievements.pctFor(pct, it.apiName) ?: it.percent) }
+        // Nunca dejes que una fuente con menos datos ponga todos los logros a 0.
+        val final = Achievements.mergeUnlocks(live, prior)
+        val unlocked = final.filter { it.unlocked }.map { it.apiName.uppercase() }.toSet()
+        val priorUnlocked = prior?.filter { it.unlocked }?.map { it.apiName.uppercase() }?.toSet()
+        val before = seen[id]?.let { s -> priorUnlocked?.let { s + it } ?: s } ?: priorUnlocked
+        seen[id] = unlocked
+        val changed = prior == null || prior.size != final.size || priorUnlocked != unlocked ||
+            final.any { a -> val p = prior?.firstOrNull { it.apiName.equals(a.apiName, true) }; p?.unlockedAt != a.unlockedAt || p?.percent != a.percent }
+        val fresh = if (before == null) emptyList() else final.filter { it.unlocked && it.apiName.uppercase() !in before }
+        if (changed) {
+            Achievements.write(id, final)
+            lib.update((lib.byId(id) ?: g).copy(achievementsDone = unlocked.size, achievementsTotal = final.size))
+        }
+        // Efectos inmediatos: sin esperas ni refrescos extra antes del aviso.
+        var n = before?.size ?: 0
+        fresh.sortedBy { it.unlockedAt ?: Long.MAX_VALUE }.forEach { a ->
+            n++
+            val toastAch = if (ra != null) {
+                val pts = a.description.substringAfter("  ·  ", "").substringBefore(' ').toIntOrNull()
+                a.copy(unlocked = true, description = a.description.substringBefore("  ·  ") + if (pts != null) "  ·  $pts pts" else "")
+            } else a.copy(unlocked = true)
+            AchToast.push(ToastData(g.name, toastAch, n, final.size))
+        }
+        val src = when { ra != null -> "RetroAchievements"; isNg -> "Newgrounds"; else -> "Steam" }
+        progress[id] = Triple(src, unlocked.size, final.size)
+        publishStatus(if (fresh.isNotEmpty()) "¡${fresh.size} nuevo(s) en ${g.name}!" else null)
     }
 
     private fun publishStatus(event: String?) {

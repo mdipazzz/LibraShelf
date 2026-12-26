@@ -625,6 +625,12 @@ private fun AchievementsCard(lib: Library, game: Game, modifier: Modifier = Modi
             list = Achievements.readCache(game.id)
         }
         if (game.achievementsTotal == 0 && list.isNullOrEmpty() && game.id in achTried && game.id !in achNone) achNone.add(game.id)
+        // La fecha y la rareza pueden llegar después (detalles de Newgrounds, porcentajes de Steam): refresca la lista abierta.
+        while (true) {
+            kotlinx.coroutines.delay(3000)
+            val fresh = Achievements.readCache(game.id)
+            if (fresh != null && fresh != list) list = fresh
+        }
     }
     val items = list.orEmpty()
     val unlocked = items.filter { it.unlocked }.sortedByDescending { it.unlockedAt ?: 0L }
