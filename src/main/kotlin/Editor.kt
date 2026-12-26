@@ -28,19 +28,13 @@ import java.awt.Frame
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** Selector de archivo nativo del sistema. Devuelve la ruta o null. */
+/** Selector de archivo moderno del sistema. Devuelve la ruta o null. */
 fun pickFile(title: String, extensions: List<String> = emptyList()): String? =
     pickFiles(title, extensions, false).firstOrNull()
 
-fun pickFiles(title: String, extensions: List<String> = emptyList(), multiple: Boolean = true): List<String> {
-    val dlg = FileDialog(null as Frame?, title, FileDialog.LOAD)
-    dlg.isMultipleMode = multiple
-    if (extensions.isNotEmpty()) {
-        dlg.setFilenameFilter { _, name -> extensions.any { name.lowercase().endsWith(".$it") } }
-    }
-    dlg.isVisible = true
-    return dlg.files.map { it.absolutePath }
-}
+/** Varios archivos con el selector moderno del Explorador (NativeDialogs.kt). */
+fun pickFiles(title: String, extensions: List<String> = emptyList(), multiple: Boolean = true): List<String> =
+    nativePickFiles(title, extensions, multiple)
 
 private fun csv(s: String) = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 private val dateFmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")
@@ -181,6 +175,7 @@ fun GameEditor(lib: Library, game: Game?, onClose: () -> Unit) {
     var post by remember { mutableStateOf(g0.postExit) }
     var logoScale by remember { mutableStateOf(g0.logoScale.toFloat()) }
     var pickerKind by remember { mutableStateOf<ArtKind?>(null) }
+    var linkKind by remember { mutableStateOf<ArtKind?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var dcSkip by remember { mutableStateOf(Discord.isSkipped(g0.id)) }
     val ex0 = remember(g0.id) { GameExtras.get(g0.id) }
@@ -291,21 +286,25 @@ fun GameEditor(lib: Library, game: Game?, onClose: () -> Unit) {
                                     ArtSection("Icono", 76.dp, cur.iconPath?.takeIf { java.io.File(it).exists() }, cur.iconPath != null,
                                         { lib.update(cur.copy(iconPath = null)) },
                                         { pickFile("Elige una imagen", IMG)?.let { lib.update(cur.copy(iconPath = it)) } },
-                                        { pickerKind = ArtKind.icon })
+                                        { pickerKind = ArtKind.icon },
+                                        { linkKind = ArtKind.icon })
                                     ArtSection("Carátula", 340.dp, cur.coverSrc(), cur.coverPath != null,
                                         { lib.update(cur.copy(coverPath = null)) },
                                         { pickFile("Elige una imagen", IMG)?.let { lib.update(cur.copy(coverPath = it)) } },
-                                        { pickerKind = ArtKind.cover })
+                                        { pickerKind = ArtKind.cover },
+                                        { linkKind = ArtKind.cover })
                                 }
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                                     ArtSection("Heroes", 190.dp, cur.heroSrc(), cur.heroPath != null,
                                         { lib.update(cur.copy(heroPath = null)) },
                                         { pickFile("Elige una imagen", IMG)?.let { lib.update(cur.copy(heroPath = it)) } },
-                                        { pickerKind = ArtKind.hero })
+                                        { pickerKind = ArtKind.hero },
+                                        { linkKind = ArtKind.hero })
                                     ArtSection("Logo", 170.dp, cur.logoSrc(), cur.logoPath != null,
                                         { lib.update(cur.copy(logoPath = null)) },
                                         { pickFile("Elige una imagen", IMG)?.let { lib.update(cur.copy(logoPath = it)) } },
-                                        { pickerKind = ArtKind.logo })
+                                        { pickerKind = ArtKind.logo },
+                                        { linkKind = ArtKind.logo })
                                 }
                             }
                             if (cur.logoPath != null) EdCard(Icons.Rounded.FormatSize, "Tamaño del logo") {
@@ -526,6 +525,19 @@ fun GameEditor(lib: Library, game: Game?, onClose: () -> Unit) {
         if (cover || hero) scope.launch { lib.applyIgdbArt(cur, g, cover, hero); lib.message = "Datos e imágenes de IGDB aplicados." }
         else lib.message = "Datos de IGDB aplicados (pulsa Guardar para conservarlos)."
     }
+    linkKind?.let { k ->
+        ImageLinkDialog(
+            title = when (k) { ArtKind.icon -> "Icono"; ArtKind.cover -> "Carátula"; ArtKind.hero -> "Hero"; ArtKind.logo -> "Logo"; else -> "Imagen" },
+            gameId = cur.id, kind = k.name, onDismiss = { linkKind = null },
+        ) { path ->
+            linkKind = null
+            val c = lib.byId(cur.id) ?: cur
+            lib.update(when (k) {
+                ArtKind.icon -> c.copy(iconPath = path); ArtKind.cover -> c.copy(coverPath = path)
+                ArtKind.hero -> c.copy(heroPath = path); ArtKind.logo -> c.copy(logoPath = path); else -> c
+            })
+        }
+    }
     pickerKind?.let { k -> ArtworkPickerDialog(lib, cur, onDismiss = { pickerKind = null }, initialKind = k) }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
@@ -541,7 +553,7 @@ private val IMG = listOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "ico")
 @Composable
 private fun ArtSection(
     title: String, height: Dp, previewSrc: String?, hasOwn: Boolean,
-    onClear: () -> Unit, onPick: () -> Unit, onSearch: () -> Unit,
+    onClear: () -> Unit, onPick: () -> Unit, onSearch: () -> Unit, onLink: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val img by rememberImage(previewSrc, 900)
@@ -558,6 +570,7 @@ private fun ArtSection(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Btn(Icons.Rounded.Add, "Elegir archivo", onClick = onPick)
+            Btn(Icons.Rounded.Link, "Usar un enlace de imagen", onClick = onLink)
             Btn(Icons.Rounded.Search, "Buscar en SteamGridDB", onClick = onSearch)
             Btn(Icons.Rounded.Delete, "Quitar imagen", strong = hasOwn, enabled = hasOwn, onClick = onClear)
         }
@@ -569,4 +582,66 @@ private fun ArtSection(
             }
         }
     }
+}
+
+
+private val linkHttp by lazy { java.net.http.HttpClient.newBuilder().followRedirects(java.net.http.HttpClient.Redirect.NORMAL).connectTimeout(java.time.Duration.ofSeconds(15)).build() }
+
+/** Descarga una imagen desde un enlace y la guarda junto a los datos del juego. Devuelve la ruta o lanza un error legible. */
+private fun downloadImage(url: String, gameId: String, kind: String): String {
+    val u = url.trim()
+    if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) throw Exception("El enlace debe empezar por http:// o https://")
+    val req = java.net.http.HttpRequest.newBuilder(java.net.URI(u)).timeout(java.time.Duration.ofSeconds(60))
+        .header("User-Agent", "Mozilla/5.0 LibraShelf").GET().build()
+    val r = linkHttp.send(req, java.net.http.HttpResponse.BodyHandlers.ofByteArray())
+    if (r.statusCode() !in 200..299) throw Exception("El servidor respondió ${r.statusCode()}")
+    val bytes = r.body()
+    if (bytes.isEmpty()) throw Exception("La respuesta está vacía")
+    val type = r.headers().firstValue("content-type").orElse("").lowercase()
+    val ext = when {
+        "png" in type -> "png"; "jpeg" in type || "jpg" in type -> "jpg"; "webp" in type -> "webp"; "gif" in type -> "gif"
+        "bmp" in type -> "bmp"; "icon" in type -> "ico"
+        else -> u.substringBefore('?').substringAfterLast('.', "").lowercase().takeIf { it in listOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "ico") } ?: "png"
+    }
+    if (type.isNotEmpty() && !type.startsWith("image") && !type.contains("octet-stream")) throw Exception("El enlace no es una imagen ($type)")
+    // La marca de tiempo evita que la caché de imágenes enseñe la anterior con la misma ruta.
+    val f = java.io.File(AppPaths.dataDir, "meta/${gameId.replace(Regex("[^A-Za-z0-9_-]"), "_")}/${kind}_${System.currentTimeMillis()}.$ext")
+    f.parentFile.mkdirs(); f.writeBytes(bytes)
+    runCatching { java.io.File(f.absolutePath + ".url").writeText(u) }
+    return f.absolutePath
+}
+
+@Composable
+private fun ImageLinkDialog(title: String, gameId: String, kind: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    fun go() {
+        if (url.isBlank() || busy) return
+        busy = true; error = null
+        scope.launch {
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { downloadImage(url, gameId, kind) } }
+            busy = false
+            r.onSuccess(onDone).onFailure { error = it.message ?: "No se pudo descargar la imagen" }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("$title desde un enlace") },
+        text = {
+            Column(Modifier.widthIn(min = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Pega la dirección de una imagen (png, jpg, webp…). Se descarga y se guarda en LibraShelf.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    url, { url = it; error = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Enlace de la imagen") },
+                    placeholder = { Text("https://…") }, isError = error != null, supportingText = error?.let { { Text(it) } },
+                    trailingIcon = { IconButton(onClick = { clip.getText()?.text?.let { url = it.trim(); error = null } }) { Icon(Icons.Rounded.ContentPaste, "Pegar") } },
+                )
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { Button(enabled = url.isNotBlank() && !busy, onClick = { go() }) { Text("Descargar") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancelar") } },
+    )
 }
