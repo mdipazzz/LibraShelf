@@ -13,9 +13,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Ajustes del aviso de logros (Configuración → Logros). */
@@ -27,7 +37,60 @@ enum class ToastPos(val label: String, val align: Alignment) {
     val end get() = this == bottomEnd || this == topEnd
 }
 
+enum class ToastColor(val label: String) { icon("Del icono del logro"), theme("Del tema de la app"), neutral("Neutro") }
+enum class ToastAnim(val label: String) { slide("Deslizar"), bounce("Con rebote"), fade("Aparecer") }
+
+enum class ToastBg(val label: String) { solid("Sólido"), gradient("Degradado"), blur("Icono difuminado"), aurora("Aurora") }
+
+@Composable
+private fun ToastBackdrop(kind: ToastBg, cs: androidx.compose.material3.ColorScheme, img: androidx.compose.ui.graphics.ImageBitmap?, modifier: Modifier) {
+    when (kind) {
+        ToastBg.solid -> {}
+        ToastBg.gradient -> Box(modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(cs.primaryContainer, cs.tertiaryContainer, cs.secondaryContainer))))
+        ToastBg.blur -> Box(modifier.clipToBounds()) {
+            if (img != null) androidx.compose.foundation.Image(img, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.6f; scaleY = 1.6f }.blur(36.dp).alpha(0.75f))
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(cs.primaryContainer.copy(alpha = 0.55f), cs.primaryContainer.copy(alpha = 0.25f)))))
+        }
+        ToastBg.aurora -> {
+            val tr = rememberInfiniteTransition()
+            val ph by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Reverse))
+            Box(modifier.clipToBounds().drawBehind {
+                val w = size.width; val h = size.height
+                fun blob(c: Color, cx: Float, cy: Float, r: Float) = drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(c.copy(alpha = 0.85f), Color.Transparent), Offset(cx, cy), r), r, Offset(cx, cy))
+                blob(cs.primary, w * (0.15f + 0.3f * ph), h * 0.2f, w * 0.5f)
+                blob(cs.tertiary, w * (0.85f - 0.3f * ph), h * 0.9f, w * 0.5f)
+                blob(cs.secondary, w * (0.5f + 0.2f * (1f - ph)), h * (0.5f + 0.3f * ph), w * 0.4f)
+            }.alpha(0.55f))
+        }
+    }
+}
+
 object AchPopup {
+    private var bgS by mutableStateOf(runCatching { ToastBg.valueOf(Prefs.str("achToastBg", "aurora")) }.getOrDefault(ToastBg.aurora))
+    var background: ToastBg get() = bgS; set(v) { bgS = v; Prefs.put("achToastBg", v.name) }
+    private var colS by mutableStateOf(runCatching { ToastColor.valueOf(Prefs.str("achToastColor", "icon")) }.getOrDefault(ToastColor.icon))
+    var colorMode: ToastColor get() = colS; set(v) { colS = v; Prefs.put("achToastColor", v.name) }
+    private var anS by mutableStateOf(runCatching { ToastAnim.valueOf(Prefs.str("achToastAnim", "slide")) }.getOrDefault(ToastAnim.slide))
+    var anim: ToastAnim get() = anS; set(v) { anS = v; Prefs.put("achToastAnim", v.name) }
+    private var shS by mutableStateOf(runCatching { AchShape.valueOf(Prefs.str("achToastShape", "")) }.getOrNull())
+    /** null = la misma forma que en la lista de logros */
+    var shape: AchShape? get() = shS; set(v) { shS = v; Prefs.put("achToastShape", v?.name ?: "") }
+    private var wS by mutableFloatStateOf(Prefs.double("achToastWidth", 420.0).toFloat())
+    var width: Float get() = wS; set(v) { wS = v }
+    fun saveWidth() { Prefs.put("achToastWidth", wS.toDouble()) }
+    private var isS by mutableFloatStateOf(Prefs.double("achToastIcon", 64.0).toFloat())
+    var iconSize: Float get() = isS; set(v) { isS = v }
+    fun saveIconSize() { Prefs.put("achToastIcon", isS.toDouble()) }
+    private var opS by mutableFloatStateOf(Prefs.double("achToastOpacity", 1.0).toFloat())
+    var opacity: Float get() = opS; set(v) { opS = v }
+    fun saveOpacity() { Prefs.put("achToastOpacity", opS.toDouble()) }
+    private var dsS by mutableStateOf(Prefs.bool("achToastDesc", true))
+    var showDesc: Boolean get() = dsS; set(v) { dsS = v; Prefs.put("achToastDesc", v) }
+    private var gmS by mutableStateOf(Prefs.bool("achToastGame", true))
+    var showGame: Boolean get() = gmS; set(v) { gmS = v; Prefs.put("achToastGame", v) }
+    private var brS by mutableStateOf(Prefs.bool("achToastBar", true))
+    var showBar: Boolean get() = brS; set(v) { brS = v; Prefs.put("achToastBar", v) }
     private var enS by mutableStateOf(Prefs.bool("achToast", true))
     var enabled: Boolean get() = enS; set(v) { enS = v; Prefs.put("achToast", v) }
     private var posS by mutableStateOf(runCatching { ToastPos.valueOf(Prefs.str("achToastPos", "bottomEnd")) }.getOrDefault(ToastPos.bottomEnd))
@@ -54,7 +117,13 @@ object AchToast {
     var current by mutableStateOf<ToastData?>(null); private set
     private val queue = java.util.concurrent.ConcurrentLinkedQueue<ToastData>()
 
+    private val recent = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     fun push(t: ToastData) {
+        // Evita avisos repetidos si dos vigilantes ven el mismo logro (p. ej. emulador y cliente).
+        val key = t.game + "|" + t.ach.apiName
+        val now = System.currentTimeMillis()
+        if (t.ach.apiName != "TEST") { if ((recent[key] ?: 0L) > now - 120_000) return; recent[key] = now }
         if (!AchPopup.enabled && !AchPopup.windows) return
         AchSound.play()
         if (AchPopup.windows) winNotify(t)
@@ -100,8 +169,8 @@ fun androidx.compose.ui.window.ApplicationScope.AchOverlayWindow() {
     val t = AchToast.current
     val sc = AchPopup.scale
     val pad = if (AchPopup.docked) 0f else 64f
-    val wDp = 420f * sc + pad
-    val hDp = 190f * sc + pad
+    val wDp = AchPopup.width * sc + pad
+    val hDp = (AchPopup.iconSize + 126f) * sc + pad
     val dockedNow = AchPopup.docked
     // Pegado: pantalla completa (esquina real, incluso sobre la barra de tareas). Flotante: área de trabajo, sin tapar la barra.
     val bnd = remember(t, AchPopup.position, dockedNow) {
@@ -128,126 +197,182 @@ fun androidx.compose.ui.window.ApplicationScope.AchOverlayWindow() {
 
 @Composable
 private fun AchToastLayer(modifier: Modifier = Modifier.fillMaxSize()) {
-    val cs = MaterialTheme.colorScheme
     val tp = MaterialTheme.typography
     val dens = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dens.density * AchPopup.scale, dens.fontScale)) {
     val docked = AchPopup.docked
-    Box(modifier.padding(if (docked) 0.dp else (24 * 1f).dp), contentAlignment = AchPopup.position.align) {
+    val pos = AchPopup.position
+    Box(modifier.padding(if (docked) 0.dp else 24.dp), contentAlignment = pos.align) {
         val t = AchToast.current
-        var shown by remember { mutableStateOf(false) }
-        var progress by remember { mutableStateOf(0f) }
+        val enter = remember { Animatable(0f) }
+        val pop = remember { Animatable(0f) }
+        val bar = remember { Animatable(0f) }
         LaunchedEffect(t) {
-            if (t == null) return@LaunchedEffect
-            shown = false; delay(40); shown = true
-            val total = (AchPopup.seconds * 1000).toLong().coerceAtLeast(1500)
-            val start = System.currentTimeMillis()
-            while (System.currentTimeMillis() - start < total) { progress = (System.currentTimeMillis() - start) / total.toFloat(); delay(33) }
-            shown = false; delay(380)
+            if (t == null) { enter.snapTo(0f); pop.snapTo(0f); bar.snapTo(0f); return@LaunchedEffect }
+            enter.snapTo(0f); pop.snapTo(0f); bar.snapTo(0f)
+            val total = (AchPopup.seconds * 1000).toInt().coerceAtLeast(1500)
+            val style = AchPopup.anim
+            launch {
+                when (style) {
+                    ToastAnim.slide -> enter.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 260f))
+                    ToastAnim.bounce -> enter.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = 200f))
+                    ToastAnim.fade -> enter.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+                }
+            }
+            launch { delay(140); pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 380f)) }
+            launch { bar.animateTo(1f, tween(total, easing = LinearEasing)) }
+            delay(total.toLong())
+            enter.animateTo(0f, tween(340, easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)))
             AchToast.next()
         }
-        val pos = AchPopup.position
-        val fromRight = pos.end
-        AnimatedVisibility(
-            visible = shown && t != null,
-            enter = (if (pos.side) slideInHorizontally(spring(0.8f, 420f)) { if (fromRight) it else -it } else slideInVertically(spring(0.8f, 420f)) { if (pos.bottom) it else -it }) + fadeIn(tween(160)),
-            exit = (if (pos.side) slideOutHorizontally(tween(280)) { if (fromRight) it else -it } else slideOutVertically(tween(280)) { if (pos.bottom) it else -it }) + fadeOut(tween(220)),
-        ) {
-            if (t != null) {
-                val big = 30.dp
-                val shape = if (!docked) RoundedCornerShape(big) else when (pos) {
-                    ToastPos.bottomEnd -> RoundedCornerShape(topStart = big)
-                    ToastPos.bottomStart -> RoundedCornerShape(topEnd = big)
-                    ToastPos.bottomCenter -> RoundedCornerShape(topStart = big, topEnd = big)
-                    ToastPos.topEnd -> RoundedCornerShape(bottomStart = big)
-                    ToastPos.topStart -> RoundedCornerShape(bottomEnd = big)
-                    ToastPos.topCenter -> RoundedCornerShape(bottomStart = big, bottomEnd = big)
-                }
-                Surface(
-                    color = cs.surfaceContainerHigh, shape = shape, tonalElevation = 6.dp, shadowElevation = if (docked) 0.dp else 16.dp,
-                    modifier = Modifier.width(420.dp),
-                ) {
-                    Column {
-                        Row(Modifier.padding(start = 18.dp, end = 22.dp, top = 18.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            AchIcon(t.ach.copy(unlocked = true), 64.dp)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Icon(Icons.Rounded.EmojiEvents, null, Modifier.size(15.dp), tint = cs.primary)
-                                    Text("Logro desbloqueado", style = tp.labelMedium, color = cs.primary, maxLines = 1)
+        if (t != null) {
+            val loaded by rememberImage(t.ach.icon, 64)
+            val baseCs = MaterialTheme.colorScheme
+            val mode = AchPopup.colorMode
+            val iconTint = mode == ToastColor.icon && loaded != null
+            val cs = if (iconTint) schemeFor(loaded!!.seed, UiSettings.variant) else baseCs
+            val bg = if (iconTint) cs.primaryContainer else if (mode == ToastColor.theme) cs.secondaryContainer else cs.surfaceContainerHigh
+            val fg = if (iconTint) cs.onPrimaryContainer else if (mode == ToastColor.theme) cs.onSecondaryContainer else cs.onSurface
+            val sub = fg.copy(alpha = 0.75f)
+            val chip = fg.copy(alpha = 0.14f)
+            val big = 30.dp
+            val shape = if (!docked) RoundedCornerShape(big) else when (pos) {
+                ToastPos.bottomEnd -> RoundedCornerShape(topStart = big)
+                ToastPos.bottomStart -> RoundedCornerShape(topEnd = big)
+                ToastPos.bottomCenter -> RoundedCornerShape(topStart = big, topEnd = big)
+                ToastPos.topEnd -> RoundedCornerShape(bottomStart = big)
+                ToastPos.topStart -> RoundedCornerShape(bottomEnd = big)
+                ToastPos.topCenter -> RoundedCornerShape(bottomStart = big, bottomEnd = big)
+            }
+            val style = AchPopup.anim
+            MaterialTheme(colorScheme = cs, typography = MaterialTheme.typography) {
+            Surface(
+                color = bg.copy(alpha = AchPopup.opacity), contentColor = fg, shape = shape,
+                shadowElevation = if (docked || AchPopup.opacity < 0.95f) 0.dp else 16.dp,
+                modifier = Modifier.width(AchPopup.width.dp).graphicsLayer {
+                    val e = enter.value
+                    if (style == ToastAnim.fade) {
+                        alpha = e.coerceIn(0f, 1f); val s = 0.92f + 0.08f * e.coerceIn(0f, 1f); scaleX = s; scaleY = s
+                    } else {
+                        alpha = (e * 4f).coerceIn(0f, 1f)
+                        if (pos.side) translationX = (1f - e) * size.width * (if (pos.end) 1f else -1f)
+                        else translationY = (1f - e) * size.height * (if (pos.bottom) 1f else -1f)
+                    }
+                },
+            ) {
+                Box {
+                ToastBackdrop(AchPopup.background, cs, loaded?.image, Modifier.matchParentSize())
+                Column {
+                    Row(Modifier.padding(start = 18.dp, end = 22.dp, top = 18.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Box(Modifier.graphicsLayer { val p = pop.value; scaleX = p; scaleY = p; rotationZ = (1f - p) * -18f }) {
+                            AchIcon(t.ach.copy(unlocked = true), AchPopup.iconSize.dp, AchPopup.shape?.toShape())
+                        }
+                        Column(Modifier.weight(1f).graphicsLayer { alpha = ((enter.value - 0.25f) / 0.75f).coerceIn(0f, 1f) }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.EmojiEvents, null, Modifier.size(15.dp), tint = if (iconTint) cs.primary else baseCs.primary)
+                                Text("Logro desbloqueado", style = tp.labelMedium, color = if (iconTint) cs.primary else baseCs.primary, maxLines = 1)
+                            }
+                            Text(t.ach.name, style = tp.titleMedium, color = fg, maxLines = 2)
+                            if (AchPopup.showDesc && t.ach.description.isNotBlank()) Text(t.ach.description, style = tp.bodySmall, color = sub, maxLines = 2)
+                            val p = t.ach.percent
+                            val showRar = AchPopup.rarity && p != null
+                            if (AchPopup.showGame || showRar) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (AchPopup.showGame) Box(Modifier.weight(1f, fill = false).clip(CircleShape).background(chip).padding(horizontal = 10.dp, vertical = 3.dp)) {
+                                    Text("${t.done}/${t.total} · ${t.game}", style = tp.labelSmall, color = fg, maxLines = 1)
                                 }
-                                Text(t.ach.name, style = tp.titleMedium, maxLines = 2)
-                                if (t.ach.description.isNotBlank()) Text(t.ach.description, style = tp.bodySmall, color = cs.onSurfaceVariant, maxLines = 2)
-                                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.clip(CircleShape).background(cs.secondaryContainer).padding(horizontal = 10.dp, vertical = 3.dp)) {
-                                        Text("${t.done}/${t.total} · ${t.game}", style = tp.labelSmall, color = cs.onSecondaryContainer, maxLines = 1)
-                                    }
-                                    val p = t.ach.percent
-                                    if (AchPopup.rarity && p != null) Box(Modifier.clip(CircleShape).background(if (p < 15) cs.tertiaryContainer else cs.surfaceContainerHighest).padding(horizontal = 10.dp, vertical = 3.dp)) {
-                                        Text("%.1f %%".format(p), style = tp.labelSmall, color = if (p < 15) cs.onTertiaryContainer else cs.onSurfaceVariant)
-                                    }
+                                if (showRar && p != null) Box(Modifier.clip(CircleShape).background(if (p < 15) cs.tertiaryContainer else chip).padding(horizontal = 10.dp, vertical = 3.dp)) {
+                                    Text("%.1f %%".format(p), style = tp.labelSmall, color = if (p < 15) cs.onTertiaryContainer else fg)
                                 }
                             }
                         }
-                        LinearProgressIndicator(progress = { 1f - progress }, Modifier.fillMaxWidth().height(3.dp), color = cs.primary, trackColor = cs.surfaceContainerHigh, gapSize = 0.dp, drawStopIndicator = {})
                     }
+                    if (AchPopup.showBar) LinearProgressIndicator(progress = { 1f - bar.value }, Modifier.fillMaxWidth().height(3.dp), color = if (iconTint) cs.primary else baseCs.primary, trackColor = Color.Transparent, gapSize = 0.dp, drawStopIndicator = {})
                 }
+                }
+            }
             }
         }
     }
     }
 }
 
-/** Vigila el progreso de los emuladores de Steam de los juegos vinculados y avisa de cada logro nuevo, aunque abras el juego por fuera. */
+/** Vigila el progreso de los emuladores de Steam y del cliente de Steam de los juegos vinculados, y avisa de cada logro nuevo. */
 object AchWatcher {
-    private val seen = HashMap<String, Set<String>>()
-    private val stamps = HashMap<String, Long>()
+    private val seen = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+    private val stamps = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val lastEmuScan = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    private val wasRunning = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val pctRefreshing = java.util.Collections.synchronizedSet(HashSet<Int>())
 
-    suspend fun run(lib: Library) {
-        // Al arrancar, intenta vincular solos los juegos sin fuente de logros (una vez por sesión y juego, con pausa entre búsquedas).
-        runCatching {
-            for (g in lib.games.toList()) {
-                if (g.source == GameSource.steam || g.steamAppId != null) continue
-                lib.autoLinkSteamAch(g.id); delay(1200)
+    suspend fun run(lib: Library) = coroutineScope {
+        // Al arrancar, intenta vincular solos los juegos sin fuente de logros en paralelo, sin bloquear el vigilante.
+        launch(Dispatchers.IO) {
+            runCatching {
+                for (g in lib.games.toList()) {
+                    if (g.source == GameSource.steam || g.steamAppId != null) continue
+                    lib.autoLinkSteamAch(g.id); delay(1200)
+                }
             }
         }
         while (true) {
             runCatching {
-                withContext(Dispatchers.IO) {
+                coroutineScope {
                     for (g in lib.games.toList()) {
                         val appId = g.steamAppId ?: continue
-                        if (g.source == GameSource.steam) continue
-                        runCatching { check(lib, g.id, appId) }
+                        launch(Dispatchers.IO) { runCatching { check(lib, g.id, appId) } }
                     }
                 }
             }
-            delay(3000)
+            delay(1500)
         }
     }
 
-    private suspend fun check(lib: Library, id: String, appId: Int) {
-        val st = LocalEmuAch.stamp(appId)
-        if (st == 0L) return
-        if (stamps[id] == st) return
-        stamps[id] = st
+    private suspend fun CoroutineScope.check(lib: Library, id: String, appId: Int) {
         val g = lib.byId(id) ?: return
-        val list = LocalEmuAch.read(appId, g.exePath) ?: return
-        val unlocked = list.filter { it.unlocked }.map { it.apiName }.toSet()
-        val before = seen[id]
+        val now = System.currentTimeMillis()
+        val running = lib.isRunning(g.id)
+        val justLaunched = running && synchronized(wasRunning) { wasRunning.add(g.id) }
+        if (!running) synchronized(wasRunning) { wasRunning.remove(g.id) }
+        if (justLaunched || (running && (lastEmuScan[appId] ?: 0L) < now - 30_000)) {
+            LocalEmuAch.invalidate(appId)
+            lastEmuScan[appId] = now
+        }
+        val st = LocalEmuAch.stamp(appId)
+        if (st.isBlank() || st == "#") return
+        if (stamps[id] == st) return
+        val list = (LocalEmuAch.read(appId, g.exePath) ?: SteamLocalAch.read(appId)) ?: return
+        stamps[id] = st
+        // Los porcentajes ya cacheados en disco son instantáneos; la actualización de la red va en segundo plano.
+        if (pctRefreshing.add(appId)) launch(Dispatchers.IO) {
+            runCatching { Achievements.percentages(appId) }; pctRefreshing.remove(appId)
+        }
+        val pct = Achievements.cachedPercentages(appId)
+        val cache = Achievements.readCache(id)
+        val live = if (pct.isEmpty()) list else list.map { it.copy(percent = Achievements.pctFor(pct, it.apiName) ?: it.percent) }
+        // Nunca dejes que una fuente con menos datos ponga todos los logros a 0.
+        val final = Achievements.mergeUnlocks(live, cache)
+        val unlocked = final.filter { it.unlocked }.map { it.apiName.uppercase() }.toSet()
+        val cachedUnlocked = cache?.filter { it.unlocked }?.map { it.apiName.uppercase() }?.toSet()
+        val before = seen[id]?.let { s -> cachedUnlocked?.let { s + it } ?: s } ?: cachedUnlocked
         seen[id] = unlocked
+        val changed = cache == null || cache.size != final.size || cachedUnlocked != unlocked
         if (before == null) {                       // primera lectura: se guarda el estado actual sin avisar
-            if (g.achievementsDone != unlocked.size || g.achievementsTotal != list.size)
-                lib.update(g.copy(achievementsDone = unlocked.size, achievementsTotal = list.size))
+            if (changed) {
+                Achievements.write(id, final)
+                lib.update(g.copy(achievementsDone = unlocked.size, achievementsTotal = final.size))
+            }
             return
         }
-        val fresh = list.filter { it.unlocked && it.apiName !in before }
-        if (fresh.isEmpty()) return
-        Achievements.write(id, list)
-        lib.update((lib.byId(id) ?: g).copy(achievementsDone = unlocked.size, achievementsTotal = list.size))
+        val fresh = final.filter { it.unlocked && it.apiName.uppercase() !in before }
+        if (changed) {
+            Achievements.write(id, final)
+            lib.update((lib.byId(id) ?: g).copy(achievementsDone = unlocked.size, achievementsTotal = final.size))
+        }
         var n = before.size
         fresh.sortedBy { it.unlockedAt ?: Long.MAX_VALUE }.forEach { a ->
             n++
-            AchToast.push(ToastData(g.name, a, n, list.size))
+            AchToast.push(ToastData(g.name, a, n, final.size))
         }
     }
 }

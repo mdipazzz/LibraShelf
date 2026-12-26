@@ -25,12 +25,14 @@ import java.io.File
  */
 object LocalEmuAch {
     private val schemaMem = HashMap<Int, List<Achievement>>()
-    private val pctMem = HashMap<Int, Map<String, Double>>()
     private data class Unlock(val unlocked: Boolean, val at: Long?)
 
     private val SKIP = setOf("packages", "microsoft", "google", "mozilla", "npm", "code", "discord", "jetbrains", "temp", "pip", "nvidia", "nvidia corporation",
         "chrome", "edge", "slack", "spotify", "teams", "zoom", "obs-studio", "librashelf", "steam", "epic", "gradle", "kotlin")
     private val found = java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, List<File>>>()
+    // Una sola pasada por las raíces indexa todos los AppID; así no se recorren 6 s de carpetas por cada juego.
+    private val byApp = HashMap<Int, List<File>>()
+    private var scanAt = 0L
 
     private fun scanRoots(): List<File> = listOfNotNull(
         System.getenv("APPDATA"), System.getenv("PROGRAMDATA"), System.getenv("LOCALAPPDATA"),
@@ -38,13 +40,21 @@ object LocalEmuAch {
         System.getenv("USERPROFILE")?.let { "$it\\Documents" }, System.getenv("USERPROFILE")?.let { "$it\\Documents\\My Games" },
     ).map { File(it) }.filter { it.isDirectory }
 
-    private fun findDirs(root: File, id: String, depth: Int, out: MutableList<File>) {
-        if (depth < 0) return
-        val kids = root.listFiles { f -> f.isDirectory } ?: return
-        for (k in kids) {
-            if (k.name == id) { out.add(k); continue }
-            if (depth > 0 && k.name.lowercase() !in SKIP) findDirs(k, id, depth - 1, out)
+    private fun scanAll(): Map<Int, List<File>> {
+        val out = HashMap<Int, List<File>>()
+        fun walk(d: File, left: Int) {
+            for (f in d.listFiles { it.isDirectory } ?: return) {
+                val id = f.name.toIntOrNull()
+                if (id != null) {
+                    val ach = achFilesIn(f)
+                    if (ach.isNotEmpty()) out.merge(id, ach) { a, b -> (a + b).distinct() }
+                    continue
+                }
+                if (left > 0 && f.name.lowercase() !in SKIP) walk(f, left - 1)
+            }
         }
+        for (r in scanRoots()) walk(r, 3)
+        return out
     }
 
     private fun achFilesIn(dir: File, depth: Int = 3): List<File> {
@@ -58,29 +68,38 @@ object LocalEmuAch {
         walk(dir, depth); return out
     }
 
-    /** Archivos de progreso de logros de este AppID en el equipo (se busca una vez y se recuerda; si no hay, se reintenta cada minuto). */
+    /** Archivos de progreso de logros de este AppID en el equipo (índice compartido; se reescanea al lanzar el juego o cada minuto). */
     fun files(appId: Int): List<File> {
         val now = System.currentTimeMillis()
         found[appId]?.let { (at, list) -> if (list.isNotEmpty() && list.all { it.exists() } || now - at < 60_000) return list }
-        val dirs = ArrayList<File>()
-        for (r in scanRoots()) findDirs(r, appId.toString(), 3, dirs)
-        val list = dirs.flatMap { achFilesIn(it) }.distinct()
+        val list = synchronized(this) {
+            if (now - scanAt > 60_000) { byApp.clear(); byApp.putAll(scanAll()); scanAt = now }
+            byApp[appId] ?: emptyList()
+        }
         found[appId] = now to list
         return list
+    }
+
+    /** Obliga a volver a localizar los archivos de progreso (p. ej. al arrancar el juego). */
+    fun invalidate(appId: Int) {
+        found.remove(appId)
+        synchronized(this) { if (System.currentTimeMillis() - scanAt > 5_000) scanAt = 0L }
     }
 
     private fun readJson(f: File): Map<String, Unlock> {
         val o = JSONObject(f.readText())
         return o.keys().asSequence().associateWith { k ->
             val a = o.optJSONObject(k)
-            Unlock(a?.optBoolean("earned") == true, a?.optLong("earned_time")?.takeIf { it > 0 }?.let { it * 1000 })
+            val earned = a?.optBoolean("earned") == true
+            val at = a?.optLong("earned_time")?.takeIf { it > 0 }?.let { if (it < 100_000_000_000L) it * 1000 else it } ?: f.lastModified()
+            Unlock(earned, if (earned) at else null)
         }
     }
 
     private fun readIni(f: File): Map<String, Unlock> {
         val out = LinkedHashMap<String, Unlock>()
         var sec: String? = null; var done = false; var at: Long? = null
-        fun flush() { sec?.let { s -> if (!s.equals("SteamAchievements", true) && !s.equals("Stats", true) && !s.equals("Steam", true)) out[s] = Unlock(done, at) } }
+        fun flush() { sec?.let { s -> if (!s.equals("SteamAchievements", true) && !s.equals("Stats", true) && !s.equals("Steam", true)) out[s] = Unlock(done, if (done) at ?: f.lastModified() else null) } }
         for (raw in f.readLines()) {
             val line = raw.trim()
             if (line.startsWith("[") && line.endsWith("]")) { flush(); sec = line.substring(1, line.length - 1); done = false; at = null; continue }
@@ -134,21 +153,27 @@ object LocalEmuAch {
         val fs = files(appId)
         if (fs.isEmpty()) return@withContext null
         val state = LinkedHashMap<String, Unlock>()
-        for (f in fs) runCatching { state.putAll(if (f.extension.equals("json", true)) readJson(f) else readIni(f)) }
+        for (f in fs) runCatching {
+            val m = if (f.extension.equals("json", true)) readJson(f) else readIni(f)
+            m.forEach { (k, v) -> state.merge(k.uppercase(), v) { a, b -> if (b.unlocked || b.at != null) b else a } }
+        }
         if (state.isEmpty()) return@withContext null
         val schema = synchronized(schemaMem) { if (schemaMem.containsKey(appId)) schemaMem[appId] else null }
-            ?: (schemaNearExe(exePath) ?: schemaWeb(appId)).also { sc -> if (sc != null) synchronized(schemaMem) { schemaMem[appId] = sc } }
-        val pct = synchronized(pctMem) { pctMem[appId] } ?: runCatching { Achievements.percentages(appId) }.getOrDefault(emptyMap())
-            .also { if (it.isNotEmpty()) synchronized(pctMem) { pctMem[appId] = it } }
-        val base = schema ?: (if (pct.isNotEmpty()) pct.keys.filter { it in state || true }.map { Achievement(it, it) } else state.keys.map { Achievement(it, it) })
+            ?: (schemaNearExe(exePath) ?: SteamLocalAch.schema(appId) ?: schemaWeb(appId)).also { sc -> if (sc != null) synchronized(schemaMem) { schemaMem[appId] = sc } }
+        val pct = Achievements.cachedPercentages(appId)
+        val base = schema ?: (if (pct.isNotEmpty()) pct.keys.map { Achievement(it, it) } else state.keys.map { Achievement(it, it) })
         base.map { a ->
-            val u = state[a.apiName]
-            a.copy(unlocked = u?.unlocked ?: false, unlockedAt = u?.at, percent = pct[a.apiName] ?: a.percent)
+            val u = state[a.apiName.uppercase()]
+            a.copy(unlocked = u?.unlocked ?: false, unlockedAt = u?.at, percent = Achievements.pctFor(pct, a.apiName) ?: a.percent)
         }
     }
 
-    /** Archivos que hay que vigilar para detectar logros nuevos (fecha de modificación). */
-    fun stamp(appId: Int): Long = files(appId).sumOf { it.lastModified() + it.length() }
+    /** Huella de los archivos que hay que vigilar para detectar logros nuevos (emuladores + Steam local). */
+    fun stamp(appId: Int): String {
+        val emu = files(appId).sortedBy { it.absolutePath }
+            .joinToString("|") { "${it.absolutePath}:${it.lastModified()}:${it.length()}" }
+        return emu + "#" + SteamLocalAch.stamp(appId)
+    }
 }
 
 /** Vincula un juego manual a un AppID de Steam para poder ver sus logros. */
@@ -226,7 +251,7 @@ suspend fun Library.autoLinkSteamAch(gameId: String) {
         val n = norm(g.name)
         val ordered = cands.filter { norm(it.second) == n } + cands.filter { norm(it.second) != n && (norm(it.second).contains(n) || n.contains(norm(it.second))) }
         for ((id, _) in ordered) {
-            if (LocalEmuAch.read(id, g.exePath) != null) {
+            if (LocalEmuAch.read(id, g.exePath) != null || SteamLocalAch.read(id) != null) {
                 byId(gameId)?.let { update(it.copy(steamAppId = id)) }
                 fetchAchievements(gameId)
                 return

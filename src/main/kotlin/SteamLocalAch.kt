@@ -73,22 +73,45 @@ object SteamLocalAch {
         return null
     }
 
-    /** null si Steam no guarda datos locales de ese juego. */
-    fun read(appId: Int): List<Achievement>? = runCatching {
+    private fun icon(appId: Int, h: String?) =
+        if (h.isNullOrEmpty()) null else "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/$appId/$h"
+
+    private fun schemaOf(appId: Int): List<Def>? = runCatching {
         val root = SteamAccount.steamDir() ?: return null
-        val stats = File(root, "appcache/stats")
-        val schemaFile = File(stats, "UserGameStatsSchema_$appId.bin").takeIf { it.exists() } ?: return null
+        val schemaFile = File(root, "appcache/stats/UserGameStatsSchema_$appId.bin").takeIf { it.exists() } ?: return null
         val defs = mutableListOf<Def>()
         walk("", BinaryKv(schemaFile.readBytes()).parse(), defs)
-        if (defs.isEmpty()) return null
+        defs.takeIf { it.isNotEmpty() }
+    }.getOrNull()
 
-        // Archivo del usuario: el de tu cuenta, o el que haya para ese juego.
+    private fun userFile(appId: Int): File? = runCatching {
+        val stats = File(SteamAccount.steamDir() ?: return null, "appcache/stats")
         val sid = SteamAccount.id.toLongOrNull()
-        val userFile = sid?.let { File(stats, "UserGameStats_${it - 76561197960265728L}_$appId.bin") }?.takeIf { it.exists() }
+        sid?.let { File(stats, "UserGameStats_${it - 76561197960265728L}_$appId.bin") }?.takeIf { it.exists() }
             ?: stats.listFiles { f -> Regex("UserGameStats_\\d+_$appId\\.bin").matches(f.name) }?.maxByOrNull { it.lastModified() }
-        val userRoot = userFile?.let { BinaryKv(it.readBytes()).parse() }
+    }.getOrNull()
 
-        fun icon(h: String?) = if (h.isNullOrEmpty()) null else "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/$appId/$h"
+    /** Esquema (nombres, descripciones e iconos) desde los .bin de Steam, sin conexión ni API key. */
+    fun schema(appId: Int): List<Achievement>? = schemaOf(appId)?.map { d ->
+        Achievement(
+            d.apiName, if (d.name.isEmpty() || d.name.startsWith("#")) d.apiName else d.name,
+            if (d.desc.startsWith("#")) "" else d.desc,
+            icon(appId, d.icon), icon(appId, d.gray?.takeIf { it.isNotEmpty() } ?: d.icon),
+        )
+    }
+
+    /** Huella de todos los archivos de Steam de este AppID; cambia al desbloquear un logro. */
+    fun stamp(appId: Int): String = runCatching {
+        val stats = File(SteamAccount.steamDir() ?: return "", "appcache/stats")
+        val files = listOfNotNull(File(stats, "UserGameStatsSchema_$appId.bin").takeIf { it.exists() }) +
+            (stats.listFiles { f -> Regex("UserGameStats_\\d+_$appId\\.bin").matches(f.name) }?.toList() ?: emptyList())
+        files.sortedBy { it.name }.joinToString("|") { "${it.name}:${it.lastModified()}:${it.length()}" }
+    }.getOrDefault("")
+
+    /** null si Steam no guarda datos locales de ese juego. */
+    fun read(appId: Int): List<Achievement>? = runCatching {
+        val defs = schemaOf(appId) ?: return null
+        val userRoot = userFile(appId)?.let { BinaryKv(it.readBytes()).parse() }
         defs.map { d ->
             val stat = userRoot?.let { find(it, d.statId) }
             val mask = stat?.get("data") as? Int
@@ -97,7 +120,7 @@ object SteamLocalAch {
             Achievement(
                 d.apiName, if (d.name.isEmpty() || d.name.startsWith("#")) d.apiName else d.name,
                 if (d.desc.startsWith("#")) "" else d.desc,
-                icon(d.icon), icon(d.gray?.takeIf { it.isNotEmpty() } ?: d.icon), unlocked,
+                icon(appId, d.icon), icon(appId, d.gray?.takeIf { it.isNotEmpty() } ?: d.icon), unlocked,
                 if (ts > 0) ts * 1000L else null,
             )
         }

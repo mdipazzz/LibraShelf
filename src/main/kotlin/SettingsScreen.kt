@@ -79,13 +79,10 @@ object UiSettings {
 private val LIB_SUBS get() = setOf(Section.steam, Section.epic, Section.gog, Section.msstore, Section.ubisoft, Section.ea, Section.playnite, Section.emulation)
 
 private enum class Section(val label: String, val icon: ImageVector, val blurb: String, val integ: Boolean, val group: String, val brand: String? = null) {
-    appearance("Apariencia", Icons.Rounded.Palette, "Colores y detalles visuales", false, "Interfaz"),
-    library("Biblioteca", Icons.Rounded.GridView, "Vista, detalle y carpetas de juegos", false, "Interfaz"),
-    achievements("Logros", Icons.Rounded.EmojiEvents, "Avisos al desbloquear un logro", false, "Interfaz"),
-    gamepad("Mandos", Icons.Rounded.Gamepad, "Prueba de botones, sticks y gatillos", false, "Sistema"),
-    updates("Actualizaciones", Icons.Rounded.SystemUpdate, "Buscar y instalar nuevas versiones", false, "Sistema"),
-    storage("Almacenamiento", Icons.Rounded.Storage, "Espacio usado y limpieza de datos", false, "Almacenamiento y datos"),
-    backup("Copia de seguridad e importación", Icons.Rounded.SettingsBackupRestore, "Haz una copia de seguridad de tu biblioteca o impórtala desde otras aplicaciones", false, "Almacenamiento y datos"),
+    appearance("Apariencia", Icons.Rounded.Palette, "Colores y detalles visuales", false, "Personalización"),
+    library("Biblioteca", Icons.Rounded.GridView, "Vista, carpetas y mantenimiento de la biblioteca", false, "Personalización"),
+    achievements("Logros", Icons.Rounded.EmojiEvents, "Avisos, posición y sonido al desbloquear", false, "Logros"),
+    achlook("Personalizar logros", Icons.Rounded.Brush, "Aspecto del aviso y de la lista de logros", false, "Logros"),
     // Launchers: tiendas y fuentes de las que importas tus juegos (en Configuración › Bibliotecas).
     libraries("Todas las bibliotecas", Icons.Rounded.LibraryBooks, "Resumen y acceso rápido a cada fuente de juegos", false, "Bibliotecas"),
     steam("Steam", Icons.Rounded.ManageAccounts, "Cuenta, inicio de sesión y sincronización", false, "Bibliotecas", "steam"),
@@ -96,6 +93,10 @@ private enum class Section(val label: String, val icon: ImageVector, val blurb: 
     ea("EA App", Icons.Rounded.SportsEsports, "Importar juegos instalados de EA", false, "Bibliotecas", "ea"),
     playnite("Playnite", Icons.Rounded.Download, "Importa tu biblioteca con horas, notas y multimedia", false, "Bibliotecas"),
     emulation("Emuladores", Icons.Rounded.VideogameAsset, "RetroArch y otros emuladores, ROMs", false, "Bibliotecas"),
+    gamepad("Mandos", Icons.Rounded.Gamepad, "Prueba de botones, sticks y gatillos", false, "Sistema"),
+    updates("Actualizaciones", Icons.Rounded.SystemUpdate, "Buscar y instalar nuevas versiones", false, "Sistema"),
+    storage("Almacenamiento", Icons.Rounded.Storage, "Espacio usado y limpieza de datos", false, "Almacenamiento y datos"),
+    backup("Copia de seguridad e importación", Icons.Rounded.SettingsBackupRestore, "Haz una copia de seguridad de tu biblioteca o impórtala desde otras aplicaciones", false, "Almacenamiento y datos"),
     // Integraciones, agrupadas por lo que hacen.
     artwork("SteamGridDB", Icons.Rounded.Image, "Portadas, banners, logos e iconos", true, "Contenido", "steamgriddb"),
     igdb("IGDB", Icons.Rounded.LibraryBooks, "Metadatos de los juegos", true, "Contenido", "igdb"),
@@ -104,12 +105,22 @@ private enum class Section(val label: String, val icon: ImageVector, val blurb: 
     discord("Discord", Icons.Rounded.Forum, "Rich Presence mientras juegas", true, "Social", "discord"),
 }
 
+/** Subsecciones (pestañas) de cada sección; las que no figuran aquí no tienen pestañas. */
+private fun tabsFor(s: Section): List<String> = when (s) {
+    Section.appearance -> listOf("General", "Tema", "Interfaz", "Portadas")
+    Section.library -> listOf("Vista", "Carpetas", "Mantenimiento")
+    Section.achievements -> listOf("Aviso", "Sonido")
+    Section.achlook -> listOf("Aviso", "Lista de logros")
+    else -> emptyList()
+}
+
 @Composable
 fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val pool = Section.entries.filter { it.integ == integrations && it !in LIB_SUBS }
     var section by remember(integrations) { mutableStateOf(pool.first()) }
     var query by remember(integrations) { mutableStateOf("") }
+    var tab by remember(section) { mutableStateOf(0) }
     val shown = (if (query.isBlank()) pool else Section.entries.filter { it.integ == integrations }).filter { query.isBlank() || it.label.contains(query, true) || it.blurb.contains(query, true) }
     val noRipple = remember { MutableInteractionSource() }
     // Velo oscuro + panel flotante, como un diálogo grande.
@@ -174,6 +185,10 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                             Text(section.label, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
                             IconButton(onClick = onBack) { Icon(Icons.Rounded.Close, "Cerrar") }
                         }
+                        val tabs = tabsFor(section)
+                        if (tabs.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, bottom = 10.dp)) {
+                            ConnectedButtonGroup(tabs.indices.toList(), tab, { tabs[it] }, { tab = it })
+                        }
                         AnimatedContent(
                             section, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "settings",
                             modifier = Modifier.fillMaxSize(),
@@ -181,9 +196,10 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
                               SegmentedColumn(Modifier.fillMaxWidth()) {
                                 when (s) {
-                                    Section.appearance -> AppearanceSection()
-                                    Section.library -> LibrarySection(lib)
-                                    Section.achievements -> AchievementsSettings()
+                                    Section.appearance -> AppearanceSection(tab)
+                                    Section.library -> LibrarySection(lib, tab)
+                                    Section.achievements -> AchievementsSettings(tab)
+                                    Section.achlook -> AchievementsLook(tab)
                                     Section.libraries -> LibrariesOverview(lib) { section = it }
                                     Section.steam -> AccountsSection(lib)
                                     Section.epic -> LauncherImport(lib, GameSource.epic, "Epic Games Store", "Lee los juegos instalados de Epic en este equipo")
@@ -276,77 +292,90 @@ fun SliderTile(title: String, subtitle: String, value: Float, range: ClosedFloat
 // ── Secciones ─────────────────────────────────────────────────────────
 
 @Composable
-private fun AppearanceSection() {
-    SettingsLabel("Idioma")
-    SettingsTile("Idioma de la interfaz", "Español o inglés. Se aplica al instante.", below = {
-        Spacer(Modifier.height(10.dp))
-        ConnectedButtonGroup(listOf(false, true), Lang.english, { if (it) "English" else "Español" }, { Lang.english = it })
-    })
-    SettingsLabel("Tema")
-    SwitchTile("Colores de las portadas", "Usar los colores de la portada o hero del juego seleccionado",
-        UiSettings.coverColors) { UiSettings.coverColors = it }
-    var varOpen by remember { mutableStateOf(false) }
-    SettingsTile("Variante", UiSettings.variant.desc, trailing = {
-        Box {
-            FilledTonalButton(onClick = { varOpen = true }) { Text(UiSettings.variant.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
-            SelectMenu(varOpen, { varOpen = false }, ColorVariant.entries.filter { it != ColorVariant.auto }.map { it to it.label }, UiSettings.variant, { UiSettings.variant = it; varOpen = false })
-        }
-    })
-    SwitchTile("Barra flotante", "Accesos rápidos abajo: añadir, descargas y juego aleatorio",
-        UiSettings.floatingBar) { UiSettings.floatingBar = it }
-    SettingsLabel("Interfaz")
-    SliderTile("Tamaño de la interfaz", "Hace todo más pequeño o más grande, texto incluido",
-        UiSettings.uiScale, 0.8f..1.3f, "${(UiSettings.uiScale * 100).toInt()} %", { UiSettings.uiScale = (it * 20).toInt() / 20f }, { UiSettings.saveScale() })
-    ChoiceTile("Fuente", "Tipo de letra de toda la aplicación", AppFont.entries, UiSettings.font, { it.label }, { UiSettings.font = it })
-    SwitchTile("Animaciones sobrias", "Movimientos suaves y sin rebote en lugar de los expresivos", UiSettings.calmMotion) { UiSettings.calmMotion = it }
-    SettingsLabel("Portadas")
-    SliderTile("Tamaño de las portadas", "Ancho de cada portada en la cuadrícula de la biblioteca",
-        UiSettings.coverSize, 120f..300f, "${UiSettings.coverSize.toInt()} dp", { UiSettings.coverSize = it }, { UiSettings.saveLook() })
-    SliderTile("Esquinas de las portadas", "De rectas a muy redondeadas",
-        UiSettings.coverCorner, 0f..32f, "${UiSettings.coverCorner.toInt()} dp", { UiSettings.coverCorner = it }, { UiSettings.saveLook() })
-    SettingsLabel("Ventana")
-    SwitchTile("Icono en la bandeja del sistema", "Abrir LibraShelf, lanzar tus últimos juegos y salir desde la bandeja",
-        TraySettings.enabled) { TraySettings.enabled = it }
-    if (TraySettings.enabled) SwitchTile("Cerrar a la bandeja", "La X oculta la ventana en vez de cerrar la app; los juegos se siguen contando",
-        TraySettings.closeToTray) { TraySettings.closeToTray = it }
-    SettingsLabel("Pantallas")
-    var bgOpen by remember { mutableStateOf(false) }
-    SettingsTile("Fondo de las pantallas", "Fondo de HowLongToBeat, logros y otras pantallas de un juego",
-        trailing = {
+private fun AppearanceSection(tab: Int) {
+    if (tab == 0) {
+        SettingsLabel("Idioma")
+        SettingsTile("Idioma de la interfaz", "Español o inglés. Se aplica al instante.", below = {
+            Spacer(Modifier.height(10.dp))
+            ConnectedButtonGroup(listOf(false, true), Lang.english, { if (it) "English" else "Español" }, { Lang.english = it })
+        })
+        SettingsLabel("Ventana")
+        SwitchTile("Icono en la bandeja del sistema", "Abrir LibraShelf, lanzar tus últimos juegos y salir desde la bandeja",
+            TraySettings.enabled) { TraySettings.enabled = it }
+        if (TraySettings.enabled) SwitchTile("Cerrar a la bandeja", "La X oculta la ventana en vez de cerrar la app; los juegos se siguen contando",
+            TraySettings.closeToTray) { TraySettings.closeToTray = it }
+    }
+    if (tab == 1) {
+        SettingsLabel("Tema")
+        SwitchTile("Colores de las portadas", "Usar los colores de la portada o hero del juego seleccionado",
+            UiSettings.coverColors) { UiSettings.coverColors = it }
+        var varOpen by remember { mutableStateOf(false) }
+        SettingsTile("Variante", UiSettings.variant.desc, trailing = {
             Box {
-                FilledTonalButton(onClick = { bgOpen = true }) { Text(Backdrop.mode.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
-                SelectMenu(bgOpen, { bgOpen = false }, BackdropMode.entries.map { it to it.label }, Backdrop.mode, { Backdrop.mode = it; bgOpen = false })
+                FilledTonalButton(onClick = { varOpen = true }) { Text(UiSettings.variant.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                SelectMenu(varOpen, { varOpen = false }, ColorVariant.entries.filter { it != ColorVariant.auto }.map { it to it.label }, UiSettings.variant, { UiSettings.variant = it; varOpen = false })
             }
         })
-    if (Backdrop.mode == BackdropMode.aurora) SliderTile("Oscurecer el fondo Aurora", "Más oscuro hace el texto más legible",
-        UiSettings.auroraDim, 0f..0.7f, "${(UiSettings.auroraDim * 100).toInt()} %", { UiSettings.auroraDim = it }, { UiSettings.saveLook() })
+        SettingsLabel("Pantallas")
+        var bgOpen by remember { mutableStateOf(false) }
+        SettingsTile("Fondo de las pantallas", "Fondo de HowLongToBeat, logros y otras pantallas de un juego",
+            trailing = {
+                Box {
+                    FilledTonalButton(onClick = { bgOpen = true }) { Text(Backdrop.mode.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                    SelectMenu(bgOpen, { bgOpen = false }, BackdropMode.entries.map { it to it.label }, Backdrop.mode, { Backdrop.mode = it; bgOpen = false })
+                }
+            })
+        if (Backdrop.mode == BackdropMode.aurora) SliderTile("Oscurecer el fondo Aurora", "Más oscuro hace el texto más legible",
+            UiSettings.auroraDim, 0f..0.7f, "${(UiSettings.auroraDim * 100).toInt()} %", { UiSettings.auroraDim = it }, { UiSettings.saveLook() })
+    }
+    if (tab == 2) {
+        SettingsLabel("Interfaz")
+        SliderTile("Tamaño de la interfaz", "Hace todo más pequeño o más grande, texto incluido",
+            UiSettings.uiScale, 0.8f..1.3f, "${(UiSettings.uiScale * 100).toInt()} %", { UiSettings.uiScale = (it * 20).toInt() / 20f }, { UiSettings.saveScale() })
+        ChoiceTile("Fuente", "Tipo de letra de toda la aplicación", AppFont.entries, UiSettings.font, { it.label }, { UiSettings.font = it })
+        SwitchTile("Animaciones sobrias", "Movimientos suaves y sin rebote en lugar de los expresivos", UiSettings.calmMotion) { UiSettings.calmMotion = it }
+        SwitchTile("Barra flotante", "Accesos rápidos abajo: añadir, descargas y juego aleatorio",
+            UiSettings.floatingBar) { UiSettings.floatingBar = it }
+    }
+    if (tab == 3) {
+        SettingsLabel("Portadas")
+        SliderTile("Tamaño de las portadas", "Ancho de cada portada en la cuadrícula de la biblioteca",
+            UiSettings.coverSize, 120f..300f, "${UiSettings.coverSize.toInt()} dp", { UiSettings.coverSize = it }, { UiSettings.saveLook() })
+        SliderTile("Esquinas de las portadas", "De rectas a muy redondeadas",
+            UiSettings.coverCorner, 0f..32f, "${UiSettings.coverCorner.toInt()} dp", { UiSettings.coverCorner = it }, { UiSettings.saveLook() })
+    }
 }
 
 @Composable
-private fun LibrarySection(lib: Library) {
-    SettingsLabel("Vista")
-    ChoiceTile(
-        "Vista de la biblioteca",
-        if (lib.gridView) "Cuadrícula de portadas; al tocar una se abre su detalle" else "Lista agrupada a la izquierda y detalle a la derecha",
-        listOf(false, true), lib.gridView, { if (it) "Cuadrícula" else "Lista expandida" }, { lib.gridView = it },
-    )
-    SwitchTile("Enlaces de la tienda", "Página de la tienda, comunidad, guías y soporte en el detalle del juego",
-        UiSettings.storeLinks) { UiSettings.storeLinks = it }
+private fun LibrarySection(lib: Library, tab: Int) {
+    if (tab == 0) {
+        SettingsLabel("Vista")
+        ChoiceTile(
+            "Vista de la biblioteca",
+            if (lib.gridView) "Cuadrícula de portadas; al tocar una se abre su detalle" else "Lista agrupada a la izquierda y detalle a la derecha",
+            listOf(false, true), lib.gridView, { if (it) "Cuadrícula" else "Lista expandida" }, { lib.gridView = it },
+        )
+        SwitchTile("Enlaces de la tienda", "Página de la tienda, comunidad, guías y soporte en el detalle del juego",
+            UiSettings.storeLinks) { UiSettings.storeLinks = it }
 
-    SwitchTile("Buscar HowLongToBeat al añadir", "Al importar o añadir un juego se buscan sus horas de duración en segundo plano",
-        UiSettings.autoHltb) { UiSettings.autoHltb = it }
-
-    ScanFoldersSettings(lib)
-
-    SettingsLabel("Mantenimiento")
-    var dupOpen by remember { mutableStateOf(false) }
-    val dupCount = Duplicates.find(lib.games).size
-    SettingsTile(
-        "Juegos duplicados", if (dupCount == 0) "No se encontró ninguno" else "$dupCount juegos aparecen más de una vez (por ejemplo en Steam y Epic)",
-        onClick = { dupOpen = true }, trailing = { Icon(Icons.Rounded.ChevronRight, null) },
-    )
-    if (dupOpen) DuplicatesDialog(lib) { dupOpen = false }
-    SettingsTile("Asistente inicial", "Repetir la configuración de bienvenida", onClick = { Setup.open = true }, trailing = { Icon(Icons.Rounded.ChevronRight, null) })
+        SwitchTile("Buscar HowLongToBeat al añadir", "Al importar o añadir un juego se buscan sus horas de duración en segundo plano",
+            UiSettings.autoHltb) { UiSettings.autoHltb = it }
+    }
+    if (tab == 1) {
+        SettingsLabel("Carpetas de juegos")
+        ScanFoldersSettings(lib)
+    }
+    if (tab == 2) {
+        SettingsLabel("Mantenimiento")
+        var dupOpen by remember { mutableStateOf(false) }
+        val dupCount = Duplicates.find(lib.games).size
+        SettingsTile(
+            "Juegos duplicados", if (dupCount == 0) "No se encontró ninguno" else "$dupCount juegos aparecen más de una vez (por ejemplo en Steam y Epic)",
+            onClick = { dupOpen = true }, trailing = { Icon(Icons.Rounded.ChevronRight, null) },
+        )
+        if (dupOpen) DuplicatesDialog(lib) { dupOpen = false }
+        SettingsTile("Asistente inicial", "Repetir la configuración de bienvenida", onClick = { Setup.open = true }, trailing = { Icon(Icons.Rounded.ChevronRight, null) })
+    }
 }
 
 // ── Cuentas ───────────────────────────────────────────────────────────
@@ -791,45 +820,121 @@ private fun LibrariesOverview(lib: Library, go: (Section) -> Unit) {
 
 
 @Composable
-private fun AchievementsSettings() {
-    SettingsLabel("Aviso al desbloquear")
-    SwitchTile("Avisar al conseguir un logro", "Aparece una tarjeta con el icono, el nombre y la rareza del logro mientras juegas (juegos con emulador de Steam)",
-        AchPopup.enabled) { AchPopup.enabled = it }
-    SwitchTile("Mostrar encima de los juegos", "Ventana propia siempre visible, para ver el aviso con un juego en ventana o sin bordes (no funciona con pantalla completa exclusiva)",
-        AchPopup.overlay) { AchPopup.overlay = it }
-    var posOpen by remember { mutableStateOf(false) }
-    SettingsTile("Posición", "De qué esquina de la pantalla sale el aviso y hacia dónde se desliza",
-        trailing = {
-            Box {
-                FilledTonalButton(onClick = { posOpen = true }) { Text(AchPopup.position.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
-                SelectMenu(posOpen, { posOpen = false }, ToastPos.entries.map { it to it.label }, AchPopup.position, { AchPopup.position = it; posOpen = false })
-            }
-        })
-    SwitchTile("Pegado al borde", "La tarjeta sale pegada al borde de la pantalla, como en Steam, en vez de flotar con margen", AchPopup.docked) { AchPopup.docked = it }
-    SliderTile("Duración", "Cuánto tiempo se queda en pantalla",
-        AchPopup.seconds, 2f..12f, "${AchPopup.seconds.toInt()} s", { AchPopup.seconds = (it * 2).toInt() / 2f }, { AchPopup.saveSeconds() })
-    SliderTile("Tamaño", "Escala de la tarjeta",
-        AchPopup.scale, 0.8f..1.4f, "${(AchPopup.scale * 100).toInt()} %", { AchPopup.scale = (it * 20).toInt() / 20f }, { AchPopup.saveScale() })
-    SettingsLabel("Detalles")
-    SwitchTile("Mostrar la rareza", "Porcentaje de jugadores que tienen el logro", AchPopup.rarity) { AchPopup.rarity = it }
-    SwitchTile("Notificación de Windows", "Además, avisa con una notificación del sistema (se ve encima de los juegos en ventana)", AchPopup.windows) { AchPopup.windows = it }
-    SettingsLabel("Sonido")
-    var sndOpen by remember { mutableStateOf(false) }
-    SettingsTile("Sonido al desbloquear", "El de LibraShelf, PS5, Steam, Xbox o un archivo .wav tuyo",
-        trailing = {
-            Box {
-                FilledTonalButton(onClick = { sndOpen = true }) { Text(AchSound.kind.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
-                SelectMenu(sndOpen, { sndOpen = false }, AchSoundKind.entries.map { it to it.label }, AchSound.kind, { AchSound.kind = it; sndOpen = false; AchSound.play() })
-            }
-        })
-    if (AchSound.kind == AchSoundKind.custom) {
-        SettingsTile("Archivo de sonido", AchSound.customPath.ifBlank { "Ningún archivo elegido (formato .wav)" },
-            onClick = { Thread { nativePickFile("Elige un sonido (.wav)", listOf("wav"))?.let { AchSound.customPath = it; AchSound.play() } }.start() },
-            trailing = { Icon(Icons.Rounded.FolderOpen, null, tint = MaterialTheme.colorScheme.primary) })
+private fun AchievementsSettings(tab: Int) {
+    if (tab == 0) {
+        SettingsLabel("Aviso al desbloquear")
+        SwitchTile("Avisar al conseguir un logro", "Aparece una tarjeta con el icono, el nombre y la rareza del logro mientras juegas (juegos con emulador de Steam)",
+            AchPopup.enabled) { AchPopup.enabled = it }
+        SwitchTile("Mostrar encima de los juegos", "Ventana propia siempre visible, para ver el aviso con un juego en ventana o sin bordes (no funciona con pantalla completa exclusiva)",
+            AchPopup.overlay) { AchPopup.overlay = it }
+        var posOpen by remember { mutableStateOf(false) }
+        SettingsTile("Posición", "De qué esquina de la pantalla sale el aviso y hacia dónde se desliza",
+            trailing = {
+                Box {
+                    FilledTonalButton(onClick = { posOpen = true }) { Text(AchPopup.position.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                    SelectMenu(posOpen, { posOpen = false }, ToastPos.entries.map { it to it.label }, AchPopup.position, { AchPopup.position = it; posOpen = false })
+                }
+            })
+        SwitchTile("Pegado al borde", "La tarjeta sale pegada al borde de la pantalla, como en Steam, en vez de flotar con margen", AchPopup.docked) { AchPopup.docked = it }
+        SliderTile("Duración", "Cuánto tiempo se queda en pantalla",
+            AchPopup.seconds, 2f..12f, "${AchPopup.seconds.toInt()} s", { AchPopup.seconds = (it * 2).toInt() / 2f }, { AchPopup.saveSeconds() })
+        SliderTile("Tamaño", "Escala de la tarjeta",
+            AchPopup.scale, 0.8f..1.4f, "${(AchPopup.scale * 100).toInt()} %", { AchPopup.scale = (it * 20).toInt() / 20f }, { AchPopup.saveScale() })
+        SwitchTile("Notificación de Windows", "Además, avisa con una notificación del sistema (se ve encima de los juegos en ventana)", AchPopup.windows) { AchPopup.windows = it }
     }
-    if (AchSound.kind != AchSoundKind.none) SliderTile("Volumen", "Volumen del sonido del aviso",
-        AchSound.volume, 0.1f..1f, "${(AchSound.volume * 100).toInt()} %", { AchSound.volume = it }, { AchSound.saveVolume() })
+    if (tab == 1) {
+        SettingsLabel("Sonido")
+        var sndOpen by remember { mutableStateOf(false) }
+        SettingsTile("Sonido al desbloquear", "El de LibraShelf, PS5, Steam, Xbox o un archivo .wav tuyo",
+            trailing = {
+                Box {
+                    FilledTonalButton(onClick = { sndOpen = true }) { Text(AchSound.kind.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                    SelectMenu(sndOpen, { sndOpen = false }, AchSoundKind.entries.map { it to it.label }, AchSound.kind, { AchSound.kind = it; sndOpen = false; AchSound.play() })
+                }
+            })
+        if (AchSound.kind == AchSoundKind.custom) {
+            SettingsTile("Archivo de sonido", AchSound.customPath.ifBlank { "Ningún archivo elegido (formato .wav)" },
+                onClick = { Thread { nativePickFile("Elige un sonido (.wav)", listOf("wav"))?.let { AchSound.customPath = it; AchSound.play() } }.start() },
+                trailing = { Icon(Icons.Rounded.FolderOpen, null, tint = MaterialTheme.colorScheme.primary) })
+        }
+        if (AchSound.kind != AchSoundKind.none) SliderTile("Volumen", "Volumen del sonido del aviso",
+            AchSound.volume, 0.1f..1f, "${(AchSound.volume * 100).toInt()} %", { AchSound.volume = it }, { AchSound.saveVolume() })
+    }
     SettingsLabel("Vista previa")
     SettingsTile("Probar el aviso", "Muestra un logro de ejemplo con tus ajustes", onClick = { AchToast.test() },
         trailing = { Icon(Icons.Rounded.EmojiEvents, null, tint = MaterialTheme.colorScheme.primary) })
+}
+
+@Composable
+private fun AchievementsLook(tab: Int) {
+    SettingsLabel("Vista previa")
+    SettingsTile("Probar el aviso", "Muestra un logro de ejemplo con tus ajustes", onClick = { AchToast.test() },
+        trailing = { Icon(Icons.Rounded.EmojiEvents, null, tint = MaterialTheme.colorScheme.primary) })
+    if (tab == 0) {
+        SettingsLabel("Color y fondo del aviso")
+        var colOpen by remember { mutableStateOf(false) }
+        SettingsTile("Color de la tarjeta", "Del icono del logro (paleta M3E de su imagen), del tema de la app o neutro",
+            trailing = {
+                Box {
+                    FilledTonalButton(onClick = { colOpen = true }) { Text(AchPopup.colorMode.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                    SelectMenu(colOpen, { colOpen = false }, ToastColor.entries.map { it to it.label }, AchPopup.colorMode, { AchPopup.colorMode = it; colOpen = false })
+                }
+            })
+        var bgOpen by remember { mutableStateOf(false) }
+        SettingsTile("Fondo", "Sólido, degradado, el icono difuminado o una aurora animada con los colores del icono",
+            trailing = {
+                Box {
+                    FilledTonalButton(onClick = { bgOpen = true }) { Text(AchPopup.background.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                    SelectMenu(bgOpen, { bgOpen = false }, ToastBg.entries.map { it to it.label }, AchPopup.background, { AchPopup.background = it; bgOpen = false })
+                }
+            })
+        SliderTile("Opacidad del fondo", "Transparencia de la tarjeta (100 % = sólida)",
+            AchPopup.opacity, 0.5f..1f, "${(AchPopup.opacity * 100).toInt()} %", { AchPopup.opacity = (it * 20).toInt() / 20f }, { AchPopup.saveOpacity() })
+        SettingsLabel("Forma y tamaño del aviso")
+        var shpOpen by remember { mutableStateOf(false) }
+        SettingsTile("Forma del icono", "Forma del icono en el aviso (por defecto, la de la lista de logros)",
+            trailing = {
+                Box {
+                    FilledTonalButton(onClick = { shpOpen = true }) { Text(AchPopup.shape?.label ?: "Como en la lista"); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                    SelectMenu(shpOpen, { shpOpen = false }, listOf<Pair<AchShape?, String>>(null to "Como en la lista") + AchShape.entries.map { it to it.label }, AchPopup.shape, { AchPopup.shape = it; shpOpen = false })
+                }
+            })
+        SliderTile("Ancho", "Ancho de la tarjeta",
+            AchPopup.width, 320f..560f, "${AchPopup.width.toInt()} dp", { AchPopup.width = (it / 10).toInt() * 10f }, { AchPopup.saveWidth() })
+        SliderTile("Tamaño del icono", "Tamaño del icono del logro dentro de la tarjeta",
+            AchPopup.iconSize, 44f..100f, "${AchPopup.iconSize.toInt()} dp", { AchPopup.iconSize = (it / 2).toInt() * 2f }, { AchPopup.saveIconSize() })
+        SettingsLabel("Animación del aviso")
+        var animOpen by remember { mutableStateOf(false) }
+        SettingsTile("Animación", "Cómo entra la tarjeta: deslizar, con rebote o aparecer con fundido",
+            trailing = {
+                Box {
+                    FilledTonalButton(onClick = { animOpen = true }) { Text(AchPopup.anim.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                    SelectMenu(animOpen, { animOpen = false }, ToastAnim.entries.map { it to it.label }, AchPopup.anim, { AchPopup.anim = it; animOpen = false })
+                }
+            })
+        SettingsLabel("Qué muestra el aviso")
+        SwitchTile("Mostrar la descripción", "Texto que explica cómo se consigue el logro", AchPopup.showDesc) { AchPopup.showDesc = it }
+        SwitchTile("Mostrar juego y progreso", "Nombre del juego y logros conseguidos (3/20)", AchPopup.showGame) { AchPopup.showGame = it }
+        SwitchTile("Barra de tiempo", "Línea inferior que indica cuánto falta para que se cierre", AchPopup.showBar) { AchPopup.showBar = it }
+        SwitchTile("Mostrar la rareza", "Porcentaje de jugadores que tienen el logro", AchPopup.rarity) { AchPopup.rarity = it }
+    }
+    if (tab == 1) {
+        SettingsLabel("Lista de logros")
+        var lShape by remember { mutableStateOf(false) }
+        SettingsTile("Forma de los iconos", "Forma de los iconos en la tarjeta de logros del juego",
+            trailing = {
+                Box {
+                    FilledTonalButton(onClick = { lShape = true }) { Text(AchPrefs.shape.label); Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.ArrowDropDown, null) }
+                    SelectMenu(lShape, { lShape = false }, AchShape.entries.map { it to it.label }, AchPrefs.shape, { AchPrefs.shape = it; lShape = false })
+                }
+            })
+        SliderTile("Tamaño de los iconos", "Tamaño de los iconos en la lista",
+            AchPrefs.iconSize, 40f..96f, "${AchPrefs.iconSize.toInt()} dp", { AchPrefs.iconSize = (it / 2).toInt() * 2f }, {})
+        SwitchTile("Vista en cuadrícula", "Muestra los logros como una cuadrícula de iconos", AchPrefs.grid) { AchPrefs.grid = it }
+        SwitchTile("Descripciones", "Texto que explica cada logro", AchPrefs.descriptions) { AchPrefs.descriptions = it }
+        SwitchTile("Fechas", "Cuándo desbloqueaste cada logro", AchPrefs.dates) { AchPrefs.dates = it }
+        SwitchTile("Rareza", "Porcentaje de jugadores que lo tienen", AchPrefs.rarity) { AchPrefs.rarity = it }
+        SwitchTile("Atenuar los bloqueados", "Los logros sin conseguir se ven grises", AchPrefs.dimLocked) { AchPrefs.dimLocked = it }
+        SwitchTile("Aro en los conseguidos", "Borde de color alrededor del icono desbloqueado", AchPrefs.ring) { AchPrefs.ring = it }
+    }
 }

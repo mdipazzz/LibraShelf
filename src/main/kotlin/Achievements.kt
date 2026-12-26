@@ -104,12 +104,75 @@ object Achievements {
     private fun tag(b: String, t: String) =
         Regex("<$t>(?:<!\\[CDATA\\[)?(.*?)(?:]]>)?</$t>", RegexOption.DOT_MATCHES_ALL).find(b)?.groupValues?.get(1)?.trim()
 
+    private val pctMem = HashMap<Int, Pair<Long, Map<String, Double>>>()
+    private const val PCT_TTL = 86_400_000L   // 24 h
+
+    private fun pctFile(appId: Int) = File(AppPaths.dataDir, "achievements/pct_$appId.json")
+
+    private fun readPctDisk(appId: Int, maxAge: Long): Map<String, Double>? = runCatching {
+        val f = pctFile(appId)
+        if (!f.exists() || System.currentTimeMillis() - f.lastModified() > maxAge) return null
+        val o = JSONObject(f.readText())
+        o.keys().asSequence().associateWith { o.getDouble(it) }
+    }.getOrNull().takeIf { !it.isNullOrEmpty() }
+
+    private fun writePctDisk(appId: Int, pct: Map<String, Double>) = runCatching {
+        val f = pctFile(appId); f.parentFile.mkdirs()
+        f.writeText(JSONObject(pct).toString())
+    }
+
+    /** Porcentajes ya cacheados (memoria o disco), sin esperar a la red. */
+    fun cachedPercentages(appId: Int): Map<String, Double> {
+        val now = System.currentTimeMillis()
+        synchronized(pctMem) {
+            pctMem[appId]?.let { (at, m) -> if (m.isNotEmpty() && now - at < PCT_TTL) return m }
+        }
+        return readPctDisk(appId, Long.MAX_VALUE) ?: emptyMap()
+    }
+
+    /** Los AppID de Steam usan MAYÚSCULAS; los emuladores y Steam Community a veces minúsculas. */
+    fun pctFor(pct: Map<String, Double>, apiName: String): Double? =
+        pct[apiName] ?: pct[apiName.uppercase()] ?: pct[apiName.lowercase()]
+
+    /** Une logros desbloqueados de varias fuentes (sin distinguir mayúsculas) sin perder progreso ya conseguido. */
+    fun mergeUnlocks(base: List<Achievement>, vararg extras: List<Achievement>?): List<Achievement> {
+        val by = HashMap<String, Achievement>()
+        for (list in extras) for (a in list ?: emptyList()) {
+            val k = a.apiName.uppercase()
+            val prev = by[k]
+            by[k] = if (prev == null || (!prev.unlocked && a.unlocked)) a else prev
+        }
+        return base.map { a ->
+            val e = by[a.apiName.uppercase()]
+            if (e == null) a
+            else a.copy(
+                unlocked = a.unlocked || e.unlocked,
+                unlockedAt = a.unlockedAt ?: e.unlockedAt.takeIf { e.unlocked },
+                percent = a.percent ?: e.percent,
+            )
+        }
+    }
+
+    /** Porcentajes globales de Steam; se guardan en disco para calcular rareza también sin conexión. */
     suspend fun percentages(appId: Int): Map<String, Double> {
-        val body = Http.get("https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=$appId") ?: return emptyMap()
-        return runCatching {
+        val now = System.currentTimeMillis()
+        synchronized(pctMem) {
+            pctMem[appId]?.let { (at, m) -> if (m.isNotEmpty() && now - at < PCT_TTL) return m }
+        }
+        readPctDisk(appId, PCT_TTL)?.let { m ->
+            synchronized(pctMem) { pctMem[appId] = now to m }
+            return m
+        }
+        val body = Http.get("https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=$appId")
+            ?: return readPctDisk(appId, Long.MAX_VALUE) ?: emptyMap()
+        val pct = runCatching {
             val a = JSONObject(body).getJSONObject("achievementpercentages").getJSONArray("achievements")
             (0 until a.length()).associate { a.getJSONObject(it).getString("name") to a.getJSONObject(it).optString("percent").toDouble() }
         }.getOrDefault(emptyMap())
+        if (pct.isEmpty()) return readPctDisk(appId, Long.MAX_VALUE) ?: emptyMap()
+        synchronized(pctMem) { pctMem[appId] = now to pct }
+        writePctDisk(appId, pct)
+        return pct
     }
 
     /** Perfil público (sin API key). */
@@ -158,13 +221,16 @@ object Achievements {
             if (items == null && SteamAccount.apiKey.isNotBlank())
                 items = runCatching { fromWeb(id, appId, SteamAccount.apiKey) }.getOrElse { errors += it.message ?: ""; null }
         }
+        val local = LocalEmuAch.read(appId, exePath) ?: SteamLocalAch.read(appId)
         // Último recurso: los archivos que el cliente de Steam guarda en este equipo (sirve con perfil privado).
-        if (items == null) items = (LocalEmuAch.read(appId, exePath) ?: SteamLocalAch.read(appId))?.also { errors.clear() }
+        if (items == null) items = local?.also { errors.clear() }
         if (items == null) throw Exception(
             (if (id == null) listOf("Inicia sesión con Steam en Configuración → Cuenta → Steam.") else errors.filter { it.isNotBlank() } +
                 "Tampoco hay datos locales de Steam para este juego (ábrelo una vez en Steam).").joinToString("\n"))
+        // Nunca borres desbloqueos locales al sincronizar con Steam (y los AppID no distinguen mayúsculas en las claves).
+        items = mergeUnlocks(items, readCache(gameId), local)
         val pct = percentages(appId)
-        if (pct.isNotEmpty()) items = items.map { it.copy(percent = pct[it.apiName]) }
+        if (pct.isNotEmpty()) items = items.map { it.copy(percent = pctFor(pct, it.apiName) ?: it.percent) }
         writeCache(gameId, items)
         items
     }
@@ -261,9 +327,9 @@ object AchPrefs {
 }
 
 @Composable
-fun AchIcon(a: Achievement, size: Dp) {
+fun AchIcon(a: Achievement, size: Dp, shapeOverride: Shape? = null) {
     val cs = MaterialTheme.colorScheme
-    val shape = AchPrefs.shape.toShape()
+    val shape = shapeOverride ?: AchPrefs.shape.toShape()
     val img by rememberImage(a.icon, (size.value * 2).toInt().coerceAtLeast(64))
     val dim = !a.unlocked && AchPrefs.dimLocked
     Box(

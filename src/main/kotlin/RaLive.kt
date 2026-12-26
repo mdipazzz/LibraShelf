@@ -36,7 +36,7 @@ object RaLive {
     /** Qué está pasando con la vigilancia, para poder diagnosticar desde Integraciones → RetroAchievements. */
     var status by mutableStateOf("Sin vigilar: abre un juego vinculado a RetroAchievements.")
 
-    fun test() { toasts.add(RaToast("test" + System.nanoTime(), "Prueba de aviso", "Así se verá un logro desbloqueado.", 5, "", "LibraShelf")) }
+    fun test() = AchToast.test()
     private val seen = HashSet<String>()
     private val started = HashMap<String, Long>()   // gameId → inicio de la sesión (ms)
     private val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
@@ -52,9 +52,8 @@ object RaLive {
      */
     private val lastOther = HashMap<String, Long>()
 
-    private fun hasSource(g: Game) = RaLinks.get(g.id) != null ||
-        (g.steamAppId != null && SteamAccount.id.isNotBlank()) ||
-        (g.newgroundsAppId.isNotBlank() && NgPrefs.user.isNotBlank())
+    // Steam lo vigila AchWatcher (emuladores y cliente); aquí solo RetroAchievements y Newgrounds.
+    private fun hasSource(g: Game) = RaLinks.get(g.id) != null || (g.newgroundsAppId.isNotBlank() && NgPrefs.user.isNotBlank())
 
     suspend fun poll(lib: Library) {
         val running = lib.games.filter { lib.isRunning(it.id) && hasSource(it) }
@@ -74,9 +73,13 @@ object RaLive {
             } else {
                 // Steam, Newgrounds…: se refresca la caché con el método de siempre, como máximo cada 20 s.
                 val now = System.currentTimeMillis()
-                if (now - (lastOther[g.id] ?: 0L) < 20_000L) { continue }
+                if (now - (lastOther[g.id] ?: 0L) < 12_000L) { continue }
                 lastOther[g.id] = now
-                runCatching { lib.fetchAchievements(g.id); Achievements.readCache(g.id) }
+                runCatching {
+                    if (g.newgroundsAppId.isNotBlank()) Ng.medals(g.id, g.newgroundsAppId).also { l ->
+                        lib.byId(g.id)?.let { lib.update(it.copy(achievementsDone = l.count { a -> a.unlocked }, achievementsTotal = l.size)) }
+                    } else { lib.fetchAchievements(g.id); Achievements.readCache(g.id) }
+                }
             }
             val list = res.getOrNull()
             if (list == null) { notes += "${g.name}: ${res.exceptionOrNull()?.message ?: "sin datos"}"; continue }
@@ -89,9 +92,13 @@ object RaLive {
             }
             val fresh = list.filter { it.unlocked && it.apiName !in before && seen.add(g.id + "|" + it.apiName) }
             baseline[g.id] = before + earned
+            var n = before.size
             fresh.forEach { a ->
-                val pts = if (link != null) a.description.substringAfter("  ·  ", "").substringBefore(' ').toIntOrNull() ?: 0 else 0
-                toasts.add(RaToast(g.id + "|" + a.apiName, a.name, a.description.substringBefore("  ·  "), pts, (a.iconUnlocked ?: ""), g.name))
+                n++
+                // Mismo aviso que el resto de logros (overlay, sonido y personalización). RA mete los puntos tras «  ·  ».
+                val pts = if (link != null) a.description.substringAfter("  ·  ", "").substringBefore(' ').toIntOrNull() else null
+                val desc = a.description.substringBefore("  ·  ") + if (pts != null) "  ·  $pts pts" else ""
+                AchToast.push(ToastData(g.name, a.copy(unlocked = true, description = desc), n, list.size))
             }
             if (fresh.isNotEmpty() && link != null) runCatching { lib.fetchAchievements(g.id) }
             notes += "${g.name}: ${earned.size}/${list.size} logros" + if (fresh.isNotEmpty()) " · ¡${fresh.size} nuevo(s)!" else ""
@@ -105,7 +112,7 @@ object RaLive {
 fun RaLiveEffect(lib: Library) {
     LaunchedEffect(Unit) {
         while (true) {
-            delay(10_000)
+            delay(5_000)
             runCatching { RaLive.poll(lib) }
         }
     }
