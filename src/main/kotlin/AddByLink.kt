@@ -237,6 +237,20 @@ fun LinkGameDialog(lib: Library, onClose: () -> Unit) {
                     }
                 }
 
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Perfil y partidas", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "Este juego web usa un perfil separado del navegador. Ahí se guardan tu sesión, cookies y partidas/localStorage.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            "Se guarda automáticamente al jugar.",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+
                 val browserNote = if (browser != null) "Se abrirá con ${browser.name}."
                 else "Se usará tu navegador predeterminado (sin perfil separado)."
                 Text(browserNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

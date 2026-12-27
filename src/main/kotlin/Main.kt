@@ -373,7 +373,7 @@ private fun AddFab(lib: Library, modifier: Modifier = Modifier) {
             onManual = { menu = false; addGame(lib) },
             onStore = { menu = false; StoreImportUi.open = true },
             onEmu = { menu = false; lib.addingEmu = true },
-            onLink = { menu = false; linkOpen = true; lib.message = "Abriendo enlace..." },
+            onLink = { menu = false; linkOpen = true },
         )
     }
     if (linkOpen) LinkGameDialog(lib) { linkOpen = false }

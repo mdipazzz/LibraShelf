@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.VideogameAsset
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,23 +66,23 @@ fun AddGameMenu(open: Boolean, onDismiss: () -> Unit, onManual: () -> Unit, onSt
                     kotlinx.coroutines.delay(40L * i)
                     a.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
                 }
-                val src = remember { MutableInteractionSource() }
-                val hover by src.collectIsHoveredAsState()
-                Row(
-                    Modifier.fillMaxWidth()
-                        .scale(0.9f + 0.1f * a.value).alpha(a.value.coerceIn(0f, 1f))
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(if (hover) cs.onSurface.copy(alpha = 0.08f) else cs.surfaceContainerHigh)
-                        .hoverable(src)
-                        .clickable { o.onClick() }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    onClick = { o.onClick() },
+                    shape = RoundedCornerShape(20.dp),
+                    color = cs.surfaceContainerHigh,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth().scale(0.9f + 0.1f * a.value).alpha(a.value.coerceIn(0f, 1f)),
                 ) {
-                    ShapeBadge(o.icon, o.shape, size = 44.dp, container = tones[i].first, content = tones[i].second)
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(o.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-                        Text(o.sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ShapeBadge(o.icon, o.shape, size = 44.dp, container = tones[i].first, content = tones[i].second)
+                        Spacer(Modifier.width(14.dp))
+                        Column {
+                            Text(o.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                            Text(o.sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
                     }
                 }
             }
