@@ -69,33 +69,12 @@ fun StatsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modifier)
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
 
-    Surface(color = cs.surface, modifier = modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton(onClick = onBack, shape = CircleShape) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
-                Spacer(Modifier.width(14.dp))
-                Text("Estadísticas", style = MaterialTheme.typography.headlineMedium)
-            }
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    Modifier.widthIn(max = 940.dp).fillMaxSize().smoothVScroll()
-                        .padding(start = 24.dp, end = 24.dp, bottom = 32.dp, top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Reveal(Unit, 0 * 90) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            BigStat(Icons.Rounded.Timer, formatHoursMinutes(totalSeconds), "Tiempo total",
-                                ExpressiveShapes.Cookie9, cs.primaryContainer, cs.onPrimaryContainer, Modifier.weight(1.3f))
-                            BigStat(Icons.Rounded.SportsEsports, "${played.size}/${games.size}", "Juegos jugados",
-                                ExpressiveShapes.Flower, cs.tertiaryContainer, cs.onTertiaryContainer, Modifier.weight(1f))
-                            BigStat(Icons.Rounded.LocalFireDepartment, "$streak", "Racha (días)",
-                                ExpressiveShapes.Clover4, cs.secondaryContainer, cs.onSecondaryContainer, Modifier.weight(1f))
-                        }
-                    }
-
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth >= 1000.dp
+    val monthsCard: @Composable () -> Unit = {
                     Reveal(Unit, 1 * 90) {
                         SectionCard("Horas por mes") {
-                            Row(Modifier.fillMaxWidth().height(180.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                            Row(Modifier.fillMaxWidth().height(if (wide) 260.dp else 180.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
                                 months.forEachIndexed { i, (ym, secs) ->
                                     val frac by animateFloatAsState(if (shown) secs.toFloat() / maxMonth else 0f, tween(700 + i * 90, easing = FastOutSlowInEasing))
                                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -105,7 +84,7 @@ fun StatsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modifier)
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Box(
-                                            Modifier.fillMaxWidth(0.7f).height((6f + 120f * frac.coerceIn(0f, 1f)).dp)
+                                            Modifier.fillMaxWidth(0.7f).height((6f + (if (wide) 200f else 120f) * frac.coerceIn(0f, 1f)).dp)
                                                 .background(if (i == months.lastIndex) cs.primary else cs.primaryContainer, RoundedCornerShape(14.dp))
                                         )
                                         Spacer(Modifier.height(6.dp))
@@ -120,6 +99,8 @@ fun StatsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modifier)
                         }
                     }
 
+    }
+    val topCard: @Composable () -> Unit = {
                     Reveal(Unit, 2 * 90) {
                         SectionCard("Más jugados") {
                             if (top.isEmpty()) Text("Aún no hay horas registradas.", color = cs.onSurfaceVariant)
@@ -143,8 +124,9 @@ fun StatsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modifier)
                         }
                     }
 
-                    Reveal(Unit, 3 * 90) { AchStatsSection(lib) }
-
+    }
+    val achCard: @Composable () -> Unit = { Reveal(Unit, 3 * 90) { AchStatsSection(lib) } }
+    val recentCard: @Composable () -> Unit = {
                     Reveal(Unit, 4 * 90) {
                         SectionCard("Sesiones recientes") {
                             if (recent.isEmpty()) Text("Todavía no hay sesiones guardadas.", color = cs.onSurfaceVariant)
@@ -172,9 +154,45 @@ fun StatsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modifier)
                             }
                         }
                     }
+    }
+    val statsRow: @Composable () -> Unit = {
+                    Reveal(Unit, 0 * 90) {
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            BigStat(Icons.Rounded.Timer, formatHoursMinutes(totalSeconds), "Tiempo total",
+                                ExpressiveShapes.Cookie9, cs.primaryContainer, cs.onPrimaryContainer, Modifier.weight(1.3f).fillMaxHeight())
+                            BigStat(Icons.Rounded.SportsEsports, "${played.size}/${games.size}", "Juegos jugados",
+                                ExpressiveShapes.Flower, cs.tertiaryContainer, cs.onTertiaryContainer, Modifier.weight(1f).fillMaxHeight())
+                            BigStat(Icons.Rounded.LocalFireDepartment, "$streak", "Racha (días)",
+                                ExpressiveShapes.Clover4, cs.secondaryContainer, cs.onSecondaryContainer, Modifier.weight(1f).fillMaxHeight())
+                            BigStat(Icons.Rounded.Timer, formatHoursMinutes(if (sessions.isEmpty()) 0L else sessions.sumOf { it.seconds.coerceAtLeast(0L) } / sessions.size), "Sesión media",
+                                ExpressiveShapes.Pebble5, cs.surfaceContainerHighest, cs.onSurface, Modifier.weight(1f).fillMaxHeight())
+                        }
+                    }
+
+    }
+    Surface(color = cs.surface, modifier = modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalIconButton(onClick = onBack, shape = CircleShape) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
+                Spacer(Modifier.width(14.dp))
+                Text("Estadísticas", style = MaterialTheme.typography.headlineMedium)
+            }
+            Column(
+                Modifier.fillMaxSize().smoothVScroll().padding(start = 24.dp, end = 24.dp, bottom = 32.dp, top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                statsRow()
+                if (wide) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(16.dp)) { monthsCard(); achCard() }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) { topCard(); recentCard() }
+                    }
+                } else {
+                    monthsCard(); topCard(); achCard(); recentCard()
                 }
             }
         }
+    }
     }
 }
 
