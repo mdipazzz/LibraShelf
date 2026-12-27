@@ -289,7 +289,6 @@ fun App(lib: Library, fullscreen: Boolean, titleBar: @Composable (@Composable Ro
                 if (lib.metadataOpen) MetadataDialog(lib, onClose = { lib.metadataOpen = false })
                 LaunchedEffect(Unit) { AchWatcher.run(lib) }
                 AchToastHost()
-                if (LinkAddUi.open) LinkGameDialog(lib) { LinkAddUi.open = false }
                 if (StoreImportUi.open) StoreImportDialog(lib, onClose = { StoreImportUi.open = false }, onEmulators = { lib.settingsIntegrations = false; lib.settingsOpen = true })
                 UpdateHost()
                 SetupHost(lib)
@@ -366,6 +365,7 @@ private fun RowScope.TopBarItems(lib: Library, tab: Tab, onTab: (Tab) -> Unit, o
 @Composable
 private fun AddFab(lib: Library, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
+    var linkOpen by remember { mutableStateOf(false) }
     Box(modifier) {
         FloatingActionButton(onClick = { menu = true }, shape = RoundedCornerShape(20.dp), containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) { Icon(Icons.Rounded.Add, "Añadir juego") }
         AddGameMenu(
@@ -373,9 +373,10 @@ private fun AddFab(lib: Library, modifier: Modifier = Modifier) {
             onManual = { menu = false; addGame(lib) },
             onStore = { menu = false; StoreImportUi.open = true },
             onEmu = { menu = false; lib.addingEmu = true },
-            onLink = { menu = false; LinkAddUi.open = true },
+            onLink = { menu = false; linkOpen = true; lib.message = "Abriendo enlace..." },
         )
     }
+    if (linkOpen) LinkGameDialog(lib) { linkOpen = false }
 }
 
 @Composable
