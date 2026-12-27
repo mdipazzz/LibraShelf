@@ -168,7 +168,7 @@ object WebGames {
 fun LinkGameDialog(lib: Library, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
-    var url by remember { mutableStateOf(clip.getText()?.text?.let { WebGames.normalize(it) } ?: "") }
+    var url by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var nameEdited by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf<WebGames.Info?>(null) }
@@ -176,7 +176,11 @@ fun LinkGameDialog(lib: Library, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val norm = WebGames.normalize(url)
-    val browser = remember { WebGames.browser() }
+    val browser = remember { runCatching { WebGames.browser() }.getOrNull() }
+
+    LaunchedEffect(Unit) {
+        runCatching { clip.getText()?.text?.let { WebGames.normalize(it) } }?.getOrNull()?.let { url = it }
+    }
 
     LaunchedEffect(norm) {
         info = null
