@@ -143,7 +143,9 @@ fun StatsScreen(lib: Library, onBack: () -> Unit, modifier: Modifier = Modifier)
                         }
                     }
 
-                    Reveal(Unit, 3 * 90) {
+                    Reveal(Unit, 3 * 90) { AchStatsSection(lib) }
+
+                    Reveal(Unit, 4 * 90) {
                         SectionCard("Sesiones recientes") {
                             if (recent.isEmpty()) Text("Todavía no hay sesiones guardadas.", color = cs.onSurfaceVariant)
                             recent.forEach { s ->

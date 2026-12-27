@@ -77,10 +77,9 @@ object UiSettings {
 }
 
 /** Fuentes de juegos: no salen en el menú lateral, se abren desde «Todas las bibliotecas». */
-private val HIDDEN get() = setOf(Section.achievements, Section.achlook, Section.achlist, Section.libfolders)
+private val HIDDEN get() = setOf(Section.achlook, Section.achlist, Section.libfolders)
 /** Pantalla desde la que se llegó a esta (flecha atrás). */
 private fun parentOf(s: Section): Section? = when (s) {
-    Section.achievements -> Section.appearance
     Section.achlook, Section.achlist -> Section.achievements
     Section.libfolders -> Section.library
     in LIB_SUBS -> Section.libraries
@@ -92,7 +91,7 @@ private val LIB_SUBS get() = setOf(Section.steam, Section.epic, Section.gog, Sec
 private enum class Section(val label: String, val icon: ImageVector, val blurb: String, val integ: Boolean, val group: String, val brand: String? = null) {
     appearance("Apariencia", Icons.Rounded.Palette, "Colores y detalles visuales", false, "Personalización"),
     library("Biblioteca", Icons.Rounded.GridView, "Vista, carpetas y mantenimiento de la biblioteca", false, "Personalización"),
-    achievements("Logros", Icons.Rounded.EmojiEvents, "Avisos, posición y sonido al desbloquear", false, "Logros"),
+    achievements("Logros", Icons.Rounded.EmojiEvents, "Avisos, sonido, aspecto y lista de logros", false, "Personalización"),
     achlook("Aspecto del aviso", Icons.Rounded.Brush, "Aspecto del aviso", false, "Logros"),
     achlist("Lista de logros", Icons.Rounded.EmojiEvents, "Lista de logros", false, "Logros"),
     libfolders("Carpetas de juegos", Icons.Rounded.Folder, "Carpetas de juegos", false, "Personalización"),
@@ -195,7 +194,7 @@ fun SettingsScreen(lib: Library, integrations: Boolean, onBack: () -> Unit, modi
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
                               SegmentedColumn(Modifier.fillMaxWidth()) {
                                 when (s) {
-                                    Section.appearance -> AppearanceSection { section = it }
+                                    Section.appearance -> AppearanceSection()
                                     Section.library -> LibrarySection(lib) { section = it }
                                     Section.libfolders -> LibraryFolders(lib)
                                     Section.achievements -> AchievementsSettings { section = it }
@@ -293,7 +292,7 @@ fun SliderTile(title: String, subtitle: String, value: Float, range: ClosedFloat
 // ── Secciones ─────────────────────────────────────────────────────────
 
 @Composable
-private fun AppearanceSection(open: (Section) -> Unit) {
+private fun AppearanceSection() {
     SettingsLabel("Idioma")
     SettingsTile("Idioma de la interfaz", "Español o inglés. Se aplica al instante.", below = {
         Spacer(Modifier.height(10.dp))
@@ -337,9 +336,6 @@ private fun AppearanceSection(open: (Section) -> Unit) {
         TraySettings.enabled) { TraySettings.enabled = it }
     if (TraySettings.enabled) SwitchTile("Cerrar a la bandeja", "La X oculta la ventana en vez de cerrar la app; los juegos se siguen contando",
         TraySettings.closeToTray) { TraySettings.closeToTray = it }
-    SettingsLabel("Logros")
-    SettingsTile("Logros", "Avisos, sonido, aspecto del aviso y lista de logros",
-        onClick = { open(Section.achievements) }, trailing = { Icon(Icons.Rounded.ChevronRight, null) })
 }
 
 @Composable

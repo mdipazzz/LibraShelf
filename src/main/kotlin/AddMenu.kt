@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.VideogameAsset
 import androidx.compose.material3.DropdownMenu
@@ -39,14 +40,15 @@ private class AddOpt(val icon: ImageVector, val shape: androidx.compose.ui.graph
 
 /** Menú «Añadir juego» estilo M3 Expressive: filas con forma, título + descripción, entrada escalonada y resorte. */
 @Composable
-fun AddGameMenu(open: Boolean, onDismiss: () -> Unit, onManual: () -> Unit, onStore: () -> Unit, onEmu: () -> Unit) {
+fun AddGameMenu(open: Boolean, onDismiss: () -> Unit, onManual: () -> Unit, onStore: () -> Unit, onEmu: () -> Unit, onLink: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val opts = listOf(
         AddOpt(Icons.Rounded.Folder, ExpressiveShapes.Cookie9, "Juego manual", "Elige un ejecutable o carpeta", onManual),
         AddOpt(Icons.Rounded.Store, ExpressiveShapes.Flower, "Importar de tienda", "Steam, Epic, GOG, Playnite…", onStore),
         AddOpt(Icons.Rounded.VideogameAsset, ExpressiveShapes.Clover4, "Juego emulado", "ROMs y emuladores", onEmu),
+        AddOpt(Icons.Rounded.Link, ExpressiveShapes.Pebble5, "Juego por enlace", "Juegos web: Newgrounds, itch.io…", onLink),
     )
-    val tones = listOf(cs.primaryContainer to cs.onPrimaryContainer, cs.tertiaryContainer to cs.onTertiaryContainer, cs.secondaryContainer to cs.onSecondaryContainer)
+    val tones = listOf(cs.primaryContainer to cs.onPrimaryContainer, cs.tertiaryContainer to cs.onTertiaryContainer, cs.secondaryContainer to cs.onSecondaryContainer, cs.errorContainer to cs.onErrorContainer)
     DropdownMenu(
         open, onDismiss, shape = RoundedCornerShape(28.dp),
         containerColor = cs.surfaceContainerHigh, tonalElevation = 6.dp, shadowElevation = 10.dp,

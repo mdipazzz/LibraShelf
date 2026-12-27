@@ -401,7 +401,8 @@ class Library {
         val key = (g.name + " " + (g.exePath ?: "")).lowercase()
         return buildList {
             if ("roblox" in key) { add("robloxplayerbeta.exe"); add("windows10universal.exe") }
-            g.exePath?.takeIf { it.isNotBlank() && !it.startsWith("shell:") }?.let { add(File(it).name.lowercase()) }
+            // Los navegadores no cuentan: los juegos web usan su propio perfil y se siguen por proceso, no por nombre de ejecutable.
+            g.exePath?.takeIf { it.isNotBlank() && !it.startsWith("shell:") }?.let { p -> File(p).name.lowercase().takeIf { it !in setOf("chrome.exe", "msedge.exe", "brave.exe", "firefox.exe") }?.let { add(it) } }
         }
     }
 
