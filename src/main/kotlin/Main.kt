@@ -289,6 +289,7 @@ fun App(lib: Library, fullscreen: Boolean, titleBar: @Composable (@Composable Ro
                 if (lib.metadataOpen) MetadataDialog(lib, onClose = { lib.metadataOpen = false })
                 LaunchedEffect(Unit) { AchWatcher.run(lib) }
                 AchToastHost()
+                if (LinkAddUi.open) LinkGameDialog(lib) { LinkAddUi.open = false }
                 if (StoreImportUi.open) StoreImportDialog(lib, onClose = { StoreImportUi.open = false }, onEmulators = { lib.settingsIntegrations = false; lib.settingsOpen = true })
                 UpdateHost()
                 SetupHost(lib)
@@ -372,6 +373,7 @@ private fun AddFab(lib: Library, modifier: Modifier = Modifier) {
             onManual = { menu = false; addGame(lib) },
             onStore = { menu = false; StoreImportUi.open = true },
             onEmu = { menu = false; lib.addingEmu = true },
+            onLink = { menu = false; LinkAddUi.open = true },
         )
     }
 }
