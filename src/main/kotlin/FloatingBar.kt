@@ -46,13 +46,16 @@ fun FloatingBar(lib: Library, modifier: Modifier = Modifier) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Box {
                 var menu by remember { mutableStateOf(false) }
+                var linkOpen by remember { mutableStateOf(false) }
                 BarButton(Icons.Rounded.Add) { menu = true }
                 AddGameMenu(
                     menu, { menu = false },
                     onManual = { menu = false; addGame(lib) },
                     onStore = { menu = false; StoreImportUi.open = true },
                     onEmu = { menu = false; lib.addingEmu = true },
+                    onLink = { menu = false; linkOpen = true },
                 )
+                if (linkOpen) LinkGameDialog(lib) { linkOpen = false }
             }
             BarButton(Icons.Rounded.Download) { lib.downloadsOpen = true }
             BarButton(Icons.Rounded.Casino) { lib.randomGame() }
