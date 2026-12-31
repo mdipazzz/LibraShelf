@@ -124,6 +124,9 @@ object AchPopup {
     var overlay: Boolean get() = ovS; set(v) { ovS = v; Prefs.put("achToastOverlay", v) }
     private var winS by mutableStateOf(Prefs.bool("achToastWin", false))
     var windows: Boolean get() = winS; set(v) { winS = v; Prefs.put("achToastWin", v) }
+    private var againS by mutableStateOf(Prefs.bool("achToastAgain", false))
+    /** También avisar cuando se detecta un logro ya desbloqueado (una vez por sesión). */
+    var notifyAlreadyUnlocked: Boolean get() = againS; set(v) { againS = v; Prefs.put("achToastAgain", v) }
 }
 
 class ToastData(val game: String, val ach: Achievement, val done: Int, val total: Int)
@@ -356,6 +359,8 @@ object AchWatcher {
     private const val EXTERNAL_SCAN_MS = 2_000L // detección de juegos lanzados fuera de LibraShelf
 
     private val seen = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+    // Logros ya notificados en esta sesión (evita repetir al activar "notificar ya desbloqueados").
+    private val notified = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val stamps = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val lastEmuScan = java.util.concurrent.ConcurrentHashMap<Int, Long>()
     private val lastOnline = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -481,7 +486,15 @@ object AchWatcher {
         seen[id] = unlocked
         val changed = prior == null || prior.size != final.size || priorUnlocked != unlocked ||
             final.any { a -> val p = prior?.firstOrNull { it.apiName.equals(a.apiName, true) }; p?.unlockedAt != a.unlockedAt || p?.percent != a.percent }
-        val fresh = if (before == null) emptyList() else final.filter { it.unlocked && it.apiName.uppercase() !in before }
+        val fresh = if (before == null) emptyList() else final.filter { a ->
+            if (!a.unlocked) return@filter false
+            val key = a.apiName.uppercase()
+            val isNew = key !in before
+            val notifyKey = "$id|$key"
+            val repeat = AchPopup.notifyAlreadyUnlocked && !isNew && notified.add(notifyKey)
+            if (isNew) notified.add(notifyKey)
+            isNew || repeat
+        }
         if (changed) {
             Achievements.write(id, final)
             lib.update((lib.byId(id) ?: g).copy(achievementsDone = unlocked.size, achievementsTotal = final.size))

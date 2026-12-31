@@ -826,6 +826,7 @@ private fun AchievementsSettings(open: (Section) -> Unit) {
     SliderTile("Tamaño", "Escala de la tarjeta",
         AchPopup.scale, 0.8f..1.4f, "${(AchPopup.scale * 100).toInt()} %", { AchPopup.scale = (it * 20).toInt() / 20f }, { AchPopup.saveScale() })
     SwitchTile("Notificación de Windows", "Además, avisa con una notificación del sistema (se ve encima de los juegos en ventana)", AchPopup.windows) { AchPopup.windows = it }
+    SwitchTile("Avisar también por logros ya desbloqueados", "Si un logro aparece como desbloqueado pero ya lo tenías, muestra el aviso una vez por sesión", AchPopup.notifyAlreadyUnlocked) { AchPopup.notifyAlreadyUnlocked = it }
     SettingsLabel("Sonido")
     var sndOpen by remember { mutableStateOf(false) }
     SettingsTile("Sonido al desbloquear", "El de LibraShelf, PS5, Steam, Xbox o un archivo .wav tuyo",

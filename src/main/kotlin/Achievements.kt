@@ -404,6 +404,8 @@ fun AchievementsScreen(lib: Library, gameId: String, onBack: () -> Unit, modifie
     LaunchedEffect(gameId) { if (items.isEmpty() && (game.steamAppId != null || (RaLinks.get(game.id) != null || EmuLaunch.linkOf(game) != null) || game.newgroundsAppId.isNotBlank())) refresh() }
 
     val done = items.count { it.unlocked }
+    val isSteam = game.steamAppId != null || game.source == GameSource.steam
+    fun sortLabel(s: AchSort) = if (s == AchSort.steam && !isSteam) "Orden original" else s.label
     val rarest = items.filter { it.unlocked && it.percent != null }.minByOrNull { it.percent!! }
     val shown = remember(items, filter, sort) {
         items.filter { when (filter) { AchFilter.all -> true; AchFilter.done -> it.unlocked; AchFilter.locked -> !it.unlocked } }
@@ -553,9 +555,9 @@ fun AchievementsScreen(lib: Library, gameId: String, onBack: () -> Unit, modifie
                     Spacer(Modifier.weight(1f))
                     Box {
                         TextButton(onClick = { sortMenu = true }) {
-                            Icon(Icons.Rounded.Sort, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(sort.label)
+                            Icon(Icons.Rounded.Sort, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(sortLabel(sort))
                         }
-                        SelectMenu(sortMenu, { sortMenu = false }, AchSort.entries.map { it to it.label }, sort, { sort = it; sortMenu = false })
+                        SelectMenu(sortMenu, { sortMenu = false }, AchSort.entries.map { it to sortLabel(it) }, sort, { sort = it; sortMenu = false })
                     }
                     IconButton(onClick = { AchPrefs.grid = !AchPrefs.grid }) {
                         Icon(if (AchPrefs.grid) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView, if (AchPrefs.grid) "Ver en lista" else "Ver en cuadrícula")
